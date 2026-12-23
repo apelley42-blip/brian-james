@@ -12,15 +12,16 @@ int main(void) {
     assert(!topo_keys_press(&k, 53));          /* already held */
     assert(topo_keys_press(&k, 64));
     assert(topo_keys_press(&k, 60));
-    assert(!topo_keys_press(&k, 72));          /* chord full */
+    assert(topo_keys_press(&k, 57));
+    assert(!topo_keys_press(&k, 72));          /* chord full at five notes */
     uint8_t chord[TOPO_KEYS_MAX_CHORD];
     uint8_t n = topo_keys_chord(&k, chord);
-    assert(n == 4 && chord[0] == 53 && chord[1] == 60 && chord[2] == 64 && chord[3] == 67);
+    assert(n == 5 && chord[0] == 53 && chord[1] == 57 && chord[2] == 60 && chord[3] == 64 && chord[4] == 67);
     topo_keys_release(&k, 60);
     n = topo_keys_chord(&k, chord);
-    assert(n == 3 && chord[0] == 53 && chord[1] == 64 && chord[2] == 67);
+    assert(n == 4 && chord[0] == 53 && chord[1] == 57 && chord[2] == 64 && chord[3] == 67);
     topo_keys_release(&k, 99);                 /* not held: no effect */
-    assert(k.count == 3);
+    assert(k.count == 4);
     assert(topo_keys_any_held(&k));
     topo_keys_set_hold(&k, true);
     assert(k.hold_latched);
@@ -30,21 +31,21 @@ int main(void) {
     topo_drone_init(&d, 44100.0f, 72.0f);
     topo_keys_t c;
     topo_keys_init(&c);
-    topo_keys_press(&c, 53); topo_keys_press(&c, 60); topo_keys_press(&c, 64); topo_keys_press(&c, 67);
+    topo_keys_press(&c, 53); topo_keys_press(&c, 57); topo_keys_press(&c, 60); topo_keys_press(&c, 64); topo_keys_press(&c, 67);
     topo_keys_sync_drone(&c, &d);
-    for (int i = 0; i < 4; ++i) assert(d.v[i].on);
-    assert(!d.v[4].on);
+    for (int i = 0; i < 5; ++i) assert(d.v[i].on);
+    assert(!d.v[5].on);
     assert(d.v[0].freq > 170.0f && d.v[0].freq < 175.0f);   /* F3 */
     /* releasing E4 stops that slot's note and the slots after it move up */
     topo_keys_release(&c, 64);
     topo_keys_sync_drone(&c, &d);
-    assert(d.v[0].on && d.v[1].on && d.v[2].on && !d.v[3].on);
-    assert(d.v[2].freq > 390.0f && d.v[2].freq < 400.0f);   /* G4 */
+    assert(d.v[0].on && d.v[1].on && d.v[2].on && d.v[3].on && !d.v[4].on);
+    assert(d.v[3].freq > 390.0f && d.v[3].freq < 400.0f);   /* G4 now in slot 3 */
     /* nothing changed: no retrigger, the voices keep sounding */
     topo_keys_sync_drone(&c, &d);
-    assert(d.v[0].on && d.v[1].on && d.v[2].on);
+    assert(d.v[0].on && d.v[1].on && d.v[2].on && d.v[3].on);
     /* all keys up: the drone stops */
-    topo_keys_release(&c, 53); topo_keys_release(&c, 60); topo_keys_release(&c, 67);
+    topo_keys_release(&c, 53); topo_keys_release(&c, 57); topo_keys_release(&c, 60); topo_keys_release(&c, 67);
     topo_keys_sync_drone(&c, &d);
     for (int i = 0; i < 8; ++i) assert(!d.v[i].on);
 

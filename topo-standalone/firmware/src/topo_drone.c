@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * The TOPO drone, ported from Topo's drone_dsp.c (see topo_drone.h). Float. */
 #include "topo_drone.h"
+#include "topo_lut.h"
 #include <math.h>
 #include <string.h>
 
@@ -18,7 +19,7 @@ static float wrap(float p) {
     p -= floorf(p);
     return p;
 }
-static float fsin(float p) { return sinf(TWO_PI * p); }
+static float fsin(float p) { return topo_fsin(p); }
 static float tri(float p) { p = wrap(p); return 1.0f - 4.0f * fabsf(p - 0.5f); }
 static float clampf(float x, float lo, float hi) { return x < lo ? lo : (x > hi ? hi : x); }
 static float soft_clip(float x) { return x / (1.0f + fabsf(x)); }
@@ -28,6 +29,7 @@ static float rand_bipolar(uint32_t *s) {
 }
 
 void topo_drone_init(topo_drone_t *d, float sample_rate, float bpm) {
+    topo_lut_init();
     memset(d, 0, sizeof *d);
     d->sample_rate = sample_rate > 1000.0f ? sample_rate : 44100.0f;
     d->bpm = clampf(bpm, 30.0f, 240.0f);
@@ -96,7 +98,7 @@ void topo_drone_sample(topo_drone_t *d, float *out_l, float *out_r) {
         float dv = fsin(v->drift_phase);
         float det_cents = VOICE_SPREAD[i] * d->detune * MAX_DETUNE_CENTS;
         float cents = tape_cents + dv * 3.5f * d->warb + det_cents;
-        float freq = v->freq * powf(2.0f, cents / 1200.0f);
+        float freq = v->freq * topo_cents_ratio(cents);
 
         v->osc_phase = wrap(v->osc_phase + freq * inv_sr);
         v->sub_phase = wrap(v->sub_phase + freq * 0.5f * inv_sr);

@@ -9,7 +9,7 @@
 #include <stdint.h>
 #include "topo_drone.h"
 
-#define TOPO_KEYS_MAX_CHORD 4u  /* the drone's chord: up to four held notes (the drone has eight voices) */
+#define TOPO_KEYS_MAX_CHORD 5u  /* the drone's chord: up to five held notes (the drone has eight voices) */
 
 typedef struct {
     uint8_t held[TOPO_KEYS_MAX_CHORD];  /* held notes in press order */
