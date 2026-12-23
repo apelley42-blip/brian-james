@@ -9,6 +9,8 @@
 extern "C" {
 #endif
 
+#define TOPO_STANDALONE_NAME "Brian James"
+#define TOPO_STANDALONE_VERSION "0.1"
 #define TOPO_POOL_RESERVE_BYTES 8192u
 #define TOPO_GARDEN_BPM 72u
 #define TOPO_GARDEN_START_MS 20000u
@@ -28,6 +30,8 @@ typedef enum {
     TOPO_PART_SHIMMER,
     TOPO_PART_LOW_ANCHOR,
     TOPO_PART_KALIMBA,
+    TOPO_PART_GLITCH,           /* sixteenth-note kit loop with CHANCE and RATCH per hit */
+    TOPO_PART_STRINGS,          /* slow string pad, one note per chord change */
     TOPO_PART_COUNT
 } topo_garden_part_id_t;
 
@@ -97,6 +101,15 @@ void topo_scheduler_stop_garden(topo_scheduler_t *sched);
 /* Advances the garden to now_ms. Writes the notes that start in that time into events (at most max_events;
  * any beyond that are dropped, the loops still advance). Returns how many were written. */
 size_t topo_scheduler_tick(topo_scheduler_t *sched, uint32_t now_ms, topo_event_t *events, size_t max_events);
+
+/* Per-part CPU budget, checked on the host: the most voices a part may hold at once and the most
+ * notes it may start in a minute. Real FM-1 CPU is still unmeasured, so these are the stand-in. */
+typedef struct {
+    uint8_t max_voices;
+    uint16_t max_notes_per_min;
+} topo_part_budget_t;
+
+const topo_part_budget_t *topo_part_budget(topo_garden_part_id_t part);
 
 int16_t topo_active_detune_cents(const topo_scheduler_t *sched, topo_garden_part_id_t part);
 

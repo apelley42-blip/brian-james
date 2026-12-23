@@ -22,6 +22,41 @@ static const topo_garden_note_t k_kalimba_notes[] = {
     { 14u, 81u, 1u, 45u, 1u },  /* A5 */
 };
 
+/* GLITCH: a 16-step kit loop (kick 36, snare 38, closed hat 42). Probability and ratchet per hit
+ * make the pattern drop out and stutter; the PROB epoch moves them each time round the loop. */
+static const topo_garden_note_t k_glitch_notes[] = {
+    { 0u,  36u, 1u, 0u,  1u },  /* kick on the one, always */
+    { 6u,  36u, 1u, 45u, 1u },  /* ghost kick */
+    { 4u,  38u, 1u, 0u,  1u },  /* snare on the two */
+    { 12u, 38u, 1u, 60u, 2u },  /* snare on the four, doubled */
+    { 2u,  42u, 1u, 70u, 1u },  /* closed hat */
+    { 8u,  42u, 1u, 70u, 1u },
+    { 10u, 42u, 1u, 55u, 3u },  /* stuttered hat */
+    { 14u, 42u, 1u, 40u, 4u },  /* fill */
+    { 15u, 38u, 1u, 30u, 3u },  /* fill */
+};
+
+/* STRINGS: a slow pad, four notes in a 32-step (eight-bar at quarter notes) loop. Tune on hardware. */
+static const topo_garden_note_t k_strings_notes[] = {
+    { 0u,  57u, 8u, 0u,  1u },  /* A3, always */
+    { 8u,  62u, 8u, 0u,  1u },  /* D4 */
+    { 16u, 64u, 8u, 70u, 1u },  /* E4 */
+    { 24u, 60u, 8u, 0u,  1u },  /* C4 */
+};
+
+static const topo_part_budget_t k_budgets[TOPO_PART_COUNT] = {
+    { 1u, 0u },      /* DRONE: held, not counted per note */
+    { 3u, 40u },     /* SHIMMER */
+    { 2u, 40u },     /* LOW ANCHOR */
+    { 2u, 60u },     /* KALIMBA */
+    { 3u, 170u },    /* GLITCH: 9 hits per 16 steps at full CHANCE (about 162 a minute) */
+    { 2u, 24u },     /* STRINGS */
+};
+
+const topo_part_budget_t *topo_part_budget(topo_garden_part_id_t part) {
+    return (part < TOPO_PART_COUNT) ? &k_budgets[part] : NULL;
+}
+
 static uint8_t clamp_prob_1_100(int v) {
     if (v < 1) return 1u;
     if (v > 100) return 100u;
@@ -110,6 +145,16 @@ static void reset_parts(topo_scheduler_t *sched) {
     sched->parts[TOPO_PART_KALIMBA] = (topo_garden_part_state_t){
         .id = TOPO_PART_KALIMBA, .loop_len = 17u, .step_us = STEP_US_EIGHTH, .detune_cents = 3,
         .notes = k_kalimba_notes, .note_count = 5u, .accum_us = STEP_US_EIGHTH
+    };
+    /* STRINGS: quarter-note steps, a 32-step loop. */
+    sched->parts[TOPO_PART_STRINGS] = (topo_garden_part_state_t){
+        .id = TOPO_PART_STRINGS, .loop_len = 32u, .step_us = STEP_US_QUARTER, .detune_cents = -2,
+        .notes = k_strings_notes, .note_count = 4u, .accum_us = STEP_US_QUARTER
+    };
+    /* GLITCH: sixteenth notes, half the eighth step. */
+    sched->parts[TOPO_PART_GLITCH] = (topo_garden_part_state_t){
+        .id = TOPO_PART_GLITCH, .loop_len = 16u, .step_us = STEP_US_EIGHTH / 2u, .detune_cents = 0,
+        .notes = k_glitch_notes, .note_count = 9u, .accum_us = STEP_US_EIGHTH / 2u
     };
 }
 

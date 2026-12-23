@@ -1,4 +1,4 @@
-# Topo standalone (draft)
+# Brian James (Topo standalone, draft 0.1)
 
 Host-tested core for a standalone Topo firmware: the garden scheduler, the voice driver and the pool allocator.
 
