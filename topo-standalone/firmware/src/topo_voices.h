@@ -26,7 +26,7 @@ typedef struct {
     float sine_phase;     /* the octave sine (strings), the body (snare), the pitch sweep (kick) */
     float env;            /* amplitude, 0..1 */
     float t;              /* seconds since the hit (kit) */
-    float lp1, lp2;       /* the strings' low-pass */
+    float lp1, lp2, lp3;  /* the strings' low-pass; the kit's wash uses lp1 */
     float hp_lp;          /* the hat's high-pass state */
     uint32_t noise;       /* LCG state for the kit's noise */
 } topo_voice_t;

@@ -54,7 +54,7 @@ void topo_voices_event(void *ctx, uint8_t slot, uint8_t midi_note, int16_t detun
     } else {
         v->freq = 440.0f * powf(2.0f, ((float)midi_note - 69.0f) / 12.0f) * powf(2.0f, (float)detune_cents / 1200.0f);
         v->env = 0.0f;                       /* a string swells in from silence */
-        v->lp1 = v->lp2 = 0.0f;
+        v->lp1 = v->lp2 = v->lp3 = 0.0f;
     }
 }
 
@@ -73,7 +73,7 @@ float topo_voices_sample(topo_voices_t *vs) {
                 v->sine_phase += f / sr;
                 if (v->sine_phase >= 1.0f) v->sine_phase -= 1.0f;
                 y = sinf(TWO_PI * v->sine_phase) * 0.9f;
-                v->env *= expf(-1.0f / (0.35f * sr) * 6.9f);
+                v->env *= expf(-1.0f / (0.5f * sr) * 6.9f);
             } else if (v->midi == TOPO_VOICE_KIT_SNARE) {
                 /* a 190 Hz body and noise, a 0.18 s decay */
                 v->sine_phase += 190.0f / sr;
@@ -81,14 +81,19 @@ float topo_voices_sample(topo_voices_t *vs) {
                 float body = sinf(TWO_PI * v->sine_phase) * 0.4f;
                 float nz = noise_next(&v->noise) * 0.5f;
                 y = body + nz;
-                v->env *= expf(-1.0f / (0.18f * sr) * 6.9f);
+                v->env *= expf(-1.0f / (0.28f * sr) * 6.9f);
             } else {
                 /* closed hat: high-passed noise, a 0.05 s decay */
                 float nz = noise_next(&v->noise);
                 v->hp_lp += 0.3f * (nz - v->hp_lp);
                 y = (nz - v->hp_lp) * 0.6f;
-                v->env *= expf(-1.0f / (0.05f * sr) * 6.9f);
+                v->env *= expf(-1.0f / (0.08f * sr) * 6.9f);
             }
+            /* saturation: a tanh drive for grit, then a one-pole low-pass near 3.5 kHz for the washed-out tone */
+            y = tanhf(y * 3.0f) * 0.33f;
+            float ka = 1.0f - expf(-TWO_PI * 3500.0f / sr);
+            v->lp1 += ka * (y - v->lp1);
+            y = v->lp1;
             if (v->env < 1e-4f) {
                 v->env = 0.0f;
                 v->on = false;
@@ -113,13 +118,14 @@ float topo_voices_sample(topo_voices_t *vs) {
             }
             v->sine_phase += 2.0f * v->freq / sr;           /* the octave sine */
             if (v->sine_phase >= 1.0f) v->sine_phase -= 1.0f;
-            float raw = (saws / 3.0f) * 0.7f + sinf(TWO_PI * v->sine_phase) * 0.2f;
-            /* two-pole low-pass near 1.5 kHz */
-            float a = 1.0f - expf(-TWO_PI * 1500.0f / sr);
+            float raw = (saws / 3.0f) * 0.7f + sinf(TWO_PI * v->sine_phase) * 0.1f;
+            /* a three-pole low-pass near 700 Hz: darker than before */
+            float a = 1.0f - expf(-TWO_PI * 700.0f / sr);
             v->lp1 += a * (raw - v->lp1);
             v->lp2 += a * (v->lp1 - v->lp2);
-            out += v->lp2 * v->env * 0.35f;
+            v->lp3 += a * (v->lp2 - v->lp3);
+            out += v->lp3 * v->env * 0.35f;
         }
     }
-    return out;
+    return out * 2.0f;   /* makeup gain after the drum saturation and the darker strings */
 }
