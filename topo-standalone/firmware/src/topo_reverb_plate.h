@@ -5,7 +5,12 @@
 #ifndef TOPO_REVERB_PLATE_H
 #define TOPO_REVERB_PLATE_H
 
-#define TOPO_PLATE_DS(n) (((n) * 14818 + 5000) / 10000)   /* 44100 / 29761: the paper's lengths at 44.1 kHz */
+/* Size: the delay lines and taps as a percent of the paper's lengths (100 = Dattorro's full plate; 50 halves the
+ * memory, the standalone's choice). Every line and tap scales together, so the tank keeps its proportions. */
+#ifndef TOPO_PLATE_SIZE_PCT
+#define TOPO_PLATE_SIZE_PCT 50
+#endif
+#define TOPO_PLATE_DS(n) ((((n) * 14818 + 5000) / 10000) * TOPO_PLATE_SIZE_PCT / 100)   /* 44100 / 29761 at 100% */
 #define TOPO_PLATE_PRE 1323                              /* 30 ms predelay */
 #define TOPO_PLATE_EXC TOPO_PLATE_DS(16)
 #define TOPO_PLATE_BUFFER_FLOATS (TOPO_PLATE_PRE + TOPO_PLATE_DS(142) + TOPO_PLATE_DS(107) + TOPO_PLATE_DS(379) \
