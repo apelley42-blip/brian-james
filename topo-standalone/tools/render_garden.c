@@ -12,6 +12,7 @@
 #include "topo_reverb.h"
 #include "topo_reverb_plate.h"
 #include "topo_echo.h"
+#include "topo_drone.h"
 
 #define SR 44100.0f
 
@@ -27,6 +28,7 @@ static topo_voices_t voices;
 static topo_reverb_t rev;
 static topo_reverb_plate_t plate;
 static topo_echo_t echo;
+static topo_drone_t drone;
 static topo_event_t events[TOPO_MAX_EVENTS];
 static topo_event_t kept[TOPO_MAX_EVENTS];
 
@@ -56,6 +58,14 @@ int main(int argc, char **argv) {
     topo_echo_set_head2(&echo, 0.75f);
     const float hg[4] = {1.0f, 1.0f, 0.5f, 0.5f};
 
+    /* the TOPO drone: the default F major 9 chord (F3 C4 E4 G4) held under the garden */
+    topo_drone_init(&drone, SR, 72.0f);
+    topo_drone_set_engine(&drone, TOPO_DRONE_PD_HYBRID);
+    topo_drone_set_knobs(&drone, 0.25f, 0.72f, 0.38f, 0.60f);
+    const uint8_t chord[4] = {53, 60, 64, 67};
+    for (uint8_t k = 0; k < 4; ++k)
+        topo_drone_voice_event(&drone, k, chord[k], 0, true);
+
     topo_scheduler_start_garden(&sched, 0u);
 
     FILE *f = fopen(argv[1], "wb");
@@ -81,7 +91,9 @@ int main(int argc, char **argv) {
         uint32_t next_ms_samples = (uint32_t)((ms + 1) * SR / 1000.0f);
         uint32_t this_ms = next_ms_samples - (uint32_t)(ms * SR / 1000.0f);
         for (uint32_t s = 0; s < this_ms && written < total; ++s) {
-            float dry = topo_voices_sample(&voices);
+            float dl, dr;
+            topo_drone_sample(&drone, &dl, &dr);
+            float dry = topo_voices_sample(&voices) + 0.25f * (dl + dr);
             int32_t rin = (int32_t)(dry * 8000.0f), rout = 0;
             /* ROOM: its output adds to rout (int32, the room's level) */
             topo_reverb_process(&rev, &rin, &rout, 1, 64, 64, 2580, 0);
