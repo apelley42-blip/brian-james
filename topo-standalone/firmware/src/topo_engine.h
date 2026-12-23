@@ -35,6 +35,7 @@ typedef struct {
     uint32_t (*rng)(void);       /* the PROB roll source */
     topo_event_t events[TOPO_MAX_EVENTS];
     topo_event_t kept[TOPO_MAX_EVENTS];
+    bool reverb_on;             /* FX: the room and plate reverbs in the mix */
 } topo_engine_t;
 
 /* Sets up every part. rng is the PROB roll source (NULL: every roll plays). */
