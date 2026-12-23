@@ -1,0 +1,20 @@
+# Brian James: the standalone synth, built on fm1-base. The engine is in ../topo-standalone (GPL-3.0-only).
+name = "BRIAN JAMES"
+id_prefix = "FM-1_12"
+usb_manufacturer = "apelley42-blip"
+usb_product = "BRIAN JAMES FM-1"
+o2 = ["../topo-standalone/firmware/src/topo_drone.c","../topo-standalone/firmware/src/topo_echo.c","../topo-standalone/firmware/src/topo_engine.c","../topo-standalone/firmware/src/topo_fm1_controls.c","../topo-standalone/firmware/src/topo_fm1_errno.c","../topo-standalone/firmware/src/topo_fm1_keys.c","../topo-standalone/firmware/src/topo_keys.c","../topo-standalone/firmware/src/topo_lut.c","../topo-standalone/firmware/src/topo_reverb.c","../topo-standalone/firmware/src/topo_reverb_plate.c","../topo-standalone/firmware/src/topo_reverb_room.c","../topo-standalone/firmware/src/topo_reverb_spring.c","../topo-standalone/firmware/src/topo_standalone_core.c","../topo-standalone/firmware/src/topo_voice_driver.c","../topo-standalone/firmware/src/topo_voices.c"]
+include = ["../topo-standalone/firmware/src"]
+words = "words.tsv"
+ble = false
+ble_central = false
+companion = false
+tagline = "a drone, a garden of voices, and two reverbs and an echo"
+repo = "https://github.com/apelley42-blip/brian-james"
+licence = "GPL-3.0-only"
+credits = "Derived from Topo (GPL-3.0). Reverb and plate from AMB-1 (MPL-2.0), on fm1-base (MPL-2.0)."
+author = "Adam"
+description = "A personal standalone synth: a drone pad, a garden of bell, kalimba, strings and glitch parts, and reverb and echo."
+tags = ["synth"]
+install = ""
+site = ""

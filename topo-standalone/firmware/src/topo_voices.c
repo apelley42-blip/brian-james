@@ -4,6 +4,19 @@
 #include "topo_lut.h"
 
 /* tanh for the voice saturators: x(27+x^2)/(27+9x^2), clamped at +-1 past |x| = 3 (within 2%% of tanh for |x| < 3) */
+/* e^x for x <= 0: 2^(x log2 e) with a degree-4 polynomial for 2^f (relative error under 2e-4), and the power of two built from the exponent bits. Zero below -20. */
+static inline float topo_fast_exp(float x) {
+    union { float f; uint32_t u; } s;
+    if (x <= -20.0f) return 0.0f;
+    if (x > 0.0f) x = 0.0f;
+    float y = x * 1.4426950f;
+    float n = (float)(int32_t)(y - 1.0f);
+    float f = y - n;
+    float p = 1.0f + f * (0.6931472f + f * (0.2402265f + f * (0.0555041f + f * 0.0096181f)));
+    s.u = (uint32_t)((int32_t)n + 127) << 23;
+    return p * s.f;
+}
+
 static inline float topo_fast_tanh(float x) {
     if (x > 3.0f) return 1.0f;
     if (x < -3.0f) return -1.0f;
@@ -103,7 +116,7 @@ float topo_voices_sample(topo_voices_t *vs) {
         if (v->kind == TV_KIT) {
             if (v->midi == TOPO_VOICE_KIT_KICK) {
                 /* a sine whose pitch falls from 150 Hz to 45 Hz over ~60 ms; a 0.5 s decay */
-                float f = 45.0f + 105.0f * expf(-v->t * 28.0f);
+                float f = 45.0f + 105.0f * topo_fast_exp(-v->t * 28.0f);
                 v->sine_phase += f / sr;
                 if (v->sine_phase >= 1.0f) v->sine_phase -= 1.0f;
                 y = topo_fsin(v->sine_phase) * 0.9f;
@@ -173,7 +186,7 @@ float topo_voices_sample(topo_voices_t *vs) {
             v->sine_phase += 3.5f * v->freq / sr;
             if (v->phase[0] >= 1.0f) v->phase[0] -= 1.0f;
             if (v->sine_phase >= 1.0f) v->sine_phase -= 1.0f;
-            float index = 0.6f + 3.5f * expf(-v->t * 4.0f);
+            float index = 0.6f + 3.5f * topo_fast_exp(-v->t * 4.0f);
             y = topo_fsin(v->phase[0] + index * topo_fsin(v->sine_phase) * (1.0f / TWO_PI));
             if (v->env < 1e-4f) {
                 v->env = 0.0f;
@@ -212,7 +225,7 @@ float topo_voices_sample(topo_voices_t *vs) {
             v->sine_phase += 4.0f * v->freq / sr;
             if (v->phase[0] >= 1.0f) v->phase[0] -= 1.0f;
             if (v->sine_phase >= 1.0f) v->sine_phase -= 1.0f;
-            float index = 0.1f + 2.0f * expf(-v->t * 9.0f);
+            float index = 0.1f + 2.0f * topo_fast_exp(-v->t * 9.0f);
             y = topo_fsin(v->phase[0] + index * topo_fsin(v->sine_phase) * (1.0f / TWO_PI));
             if (v->env < 1e-4f) {
                 v->env = 0.0f;
