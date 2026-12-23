@@ -2,6 +2,14 @@
  * The standalone's garden voices (see topo_voices.h). Float. */
 #include "topo_voices.h"
 #include "topo_lut.h"
+
+/* tanh for the voice saturators: x(27+x^2)/(27+9x^2), clamped at +-1 past |x| = 3 (within 2%% of tanh for |x| < 3) */
+static inline float topo_fast_tanh(float x) {
+    if (x > 3.0f) return 1.0f;
+    if (x < -3.0f) return -1.0f;
+    float x2 = x * x;
+    return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+}
 #include <math.h>
 
 #define TWO_PI 6.2831853f
@@ -114,7 +122,7 @@ float topo_voices_sample(topo_voices_t *vs) {
                 v->env *= decay_k(0.08f, sr);
             }
             /* washed out: a tanh drive, then a low-pass near 3.5 kHz */
-            y = tanhf(y * 3.0f) * 0.33f;
+            y = topo_fast_tanh(y * 3.0f) * 0.33f;
             v->lp1 += lp_coef(3500.0f, sr) * (y - v->lp1);
             y = v->lp1;
             if (v->env < 1e-4f) {
@@ -151,7 +159,7 @@ float topo_voices_sample(topo_voices_t *vs) {
             v->lp1 += lp_coef(700.0f, sr) * (raw - v->lp1);
             v->lp2 += lp_coef(700.0f, sr) * (v->lp1 - v->lp2);
             v->lp3 += lp_coef(700.0f, sr) * (v->lp2 - v->lp3);
-            float sat = tanhf(v->lp3 * 1.6f) * 0.8f;
+            float sat = topo_fast_tanh(v->lp3 * 1.6f) * 0.8f;
             out += (sat + noise_next(&v->noise) * 0.004f) * v->env * 0.35f * 2.0f;
             continue;
         }
