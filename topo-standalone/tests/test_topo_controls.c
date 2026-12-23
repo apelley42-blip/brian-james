@@ -75,12 +75,12 @@ int main(void) {
     CHECK(engine.reverb_on, "FX: second press turns reverb back on");
 
     /* PLAY toggles the garden on a press */
-    CHECK(!c.garden_on, "PLAY: garden starts stopped");
+    CHECK(!engine.sched.transport_running, "PLAY: garden starts stopped");
     topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_PLAY);
-    CHECK(c.garden_on, "PLAY: press starts the garden");
+    CHECK(engine.sched.transport_running, "PLAY: press starts the garden");
     topo_fm1_controls_update(&engine, &c, enc, 0);
     topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_PLAY);
-    CHECK(!c.garden_on, "PLAY: second press stops the garden");
+    CHECK(!engine.sched.transport_running, "PLAY: second press stops the garden");
 
     if (fails) { printf("%d FAILED\n", fails); return 1; }
     printf("controls: all checks passed\n");

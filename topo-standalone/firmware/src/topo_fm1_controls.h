@@ -31,7 +31,6 @@ typedef struct {
     float feedback;         /* echo feedback, 0..0.9 */
     float head;             /* echo head position, 0..1 */
     uint32_t model;         /* reverb model: TOPO_REVERB_ROOM or TOPO_REVERB_SPRING */
-    bool garden_on;         /* the garden was started with PLAY and not stopped since */
     uint32_t prev_buttons;  /* last scan, for the button edges */
 } topo_fm1_controls_t;
 

@@ -18,7 +18,6 @@ void topo_fm1_controls_init(topo_fm1_controls_t *c) {
     c->feedback = 0.35f;
     c->head = 0.5f;
     c->model = TOPO_REVERB_ROOM;
-    c->garden_on = false;
     c->prev_buttons = 0;
 }
 
@@ -65,11 +64,10 @@ void topo_fm1_controls_update(topo_engine_t *e, topo_fm1_controls_t *c, const in
 
     /* PLAY: start or stop the garden from the current clock */
     if ((rising >> TOPO_FM1_BTN_PLAY) & 1u) {
-        if (c->garden_on)
+        if (e->sched.transport_running)
             topo_scheduler_stop_garden(&e->sched);
         else
             topo_scheduler_start_garden(&e->sched, e->ms);
-        c->garden_on = !c->garden_on;
     }
 
     /* OCT-/OCT+: one press, one octave, held to -2..+2 */

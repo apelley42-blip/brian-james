@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * The standalone's garden voices (see topo_voices.h). Float. */
 #include "topo_voices.h"
+#include "topo_lut.h"
 #include <math.h>
 
 #define TWO_PI 6.2831853f
@@ -97,13 +98,13 @@ float topo_voices_sample(topo_voices_t *vs) {
                 float f = 45.0f + 105.0f * expf(-v->t * 28.0f);
                 v->sine_phase += f / sr;
                 if (v->sine_phase >= 1.0f) v->sine_phase -= 1.0f;
-                y = sinf(TWO_PI * v->sine_phase) * 0.9f;
+                y = topo_fsin(v->sine_phase) * 0.9f;
                 v->env *= decay_k(0.5f, sr);
             } else if (v->midi == TOPO_VOICE_KIT_SNARE) {
                 /* a 190 Hz body and noise; a 0.28 s decay */
                 v->sine_phase += 190.0f / sr;
                 if (v->sine_phase >= 1.0f) v->sine_phase -= 1.0f;
-                y = sinf(TWO_PI * v->sine_phase) * 0.4f + noise_next(&v->noise) * 0.5f;
+                y = topo_fsin(v->sine_phase) * 0.4f + noise_next(&v->noise) * 0.5f;
                 v->env *= decay_k(0.28f, sr);
             } else {
                 /* closed hat: high-passed noise; an 0.08 s decay */
@@ -136,7 +137,7 @@ float topo_voices_sample(topo_voices_t *vs) {
             /* analog drift: a few cents, slow, so the three saws wander against each other */
             v->drift_phase += 0.31f / sr;
             if (v->drift_phase >= 1.0f) v->drift_phase -= 1.0f;
-            float drift = 1.0f + 0.0016f * sinf(TWO_PI * v->drift_phase);
+            float drift = 1.0f + 0.0016f * topo_fsin(v->drift_phase);
             float detunes[3] = {1.0f, 1.0042f, 0.9958f};
             float saws = 0.0f;
             for (int k = 0; k < 3; ++k) {
@@ -146,7 +147,7 @@ float topo_voices_sample(topo_voices_t *vs) {
             }
             v->sine_phase += 2.0f * v->freq / sr;
             if (v->sine_phase >= 1.0f) v->sine_phase -= 1.0f;
-            float raw = (saws / 3.0f) * 0.7f + sinf(TWO_PI * v->sine_phase) * 0.1f;
+            float raw = (saws / 3.0f) * 0.7f + topo_fsin(v->sine_phase) * 0.1f;
             v->lp1 += lp_coef(700.0f, sr) * (raw - v->lp1);
             v->lp2 += lp_coef(700.0f, sr) * (v->lp1 - v->lp2);
             v->lp3 += lp_coef(700.0f, sr) * (v->lp2 - v->lp3);
@@ -165,7 +166,7 @@ float topo_voices_sample(topo_voices_t *vs) {
             if (v->phase[0] >= 1.0f) v->phase[0] -= 1.0f;
             if (v->sine_phase >= 1.0f) v->sine_phase -= 1.0f;
             float index = 0.6f + 3.5f * expf(-v->t * 4.0f);
-            y = sinf(TWO_PI * v->phase[0] + index * sinf(TWO_PI * v->sine_phase));
+            y = topo_fsin(v->phase[0] + index * topo_fsin(v->sine_phase) * (1.0f / TWO_PI));
             if (v->env < 1e-4f) {
                 v->env = 0.0f;
                 v->kind = TV_NONE;
@@ -188,7 +189,7 @@ float topo_voices_sample(topo_voices_t *vs) {
             v->phase[0] += (v->freq * 0.5f) / sr;
             if (v->phase[0] >= 1.0f) v->phase[0] -= 1.0f;
             float sq = v->phase[0] < 0.5f ? 0.12f : -0.12f;
-            y = sinf(TWO_PI * v->phase[0]) * 0.7f + sq;
+            y = topo_fsin(v->phase[0]) * 0.7f + sq;
             v->lp1 += lp_coef(300.0f, sr) * (y - v->lp1);
             out += v->lp1 * v->env * 0.2f;
             continue;
@@ -204,7 +205,7 @@ float topo_voices_sample(topo_voices_t *vs) {
             if (v->phase[0] >= 1.0f) v->phase[0] -= 1.0f;
             if (v->sine_phase >= 1.0f) v->sine_phase -= 1.0f;
             float index = 0.1f + 2.0f * expf(-v->t * 9.0f);
-            y = sinf(TWO_PI * v->phase[0] + index * sinf(TWO_PI * v->sine_phase));
+            y = topo_fsin(v->phase[0] + index * topo_fsin(v->sine_phase) * (1.0f / TWO_PI));
             if (v->env < 1e-4f) {
                 v->env = 0.0f;
                 v->kind = TV_NONE;
