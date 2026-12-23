@@ -13,9 +13,10 @@ static int32_t mulq15(int32_t a, int32_t b) {
     return (int32_t)(((int64_t)a * b) >> 15);
 }
 
-void topo_reverb_room_init(topo_reverb_room_t *r) {
+void topo_reverb_room_init(topo_reverb_room_t *r, int16_t *buf) {
+    r->buf = buf;
     for (uint32_t i = 0; i < TOPO_ROOM_BUFFER_SAMPLES; ++i)
-        r->buf[i] = 0;
+        buf[i] = 0;
     for (int k = 0; k < TOPO_ROOM_COMB_COUNT; ++k) {
         r->comb_i[k] = 0;
         r->comb_lp[k] = 0;
