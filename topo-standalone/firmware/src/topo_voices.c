@@ -29,6 +29,7 @@ void topo_voices_init(topo_voices_t *vs, float sample_rate) {
         v->lp1 = v->lp2 = 0.0f;
         v->hp_lp = 0.0f;
         v->noise = 0x12345678u + (uint32_t)i;
+        v->drift_phase = 0.0f;
     }
 }
 
@@ -109,10 +110,14 @@ float topo_voices_sample(topo_voices_t *vs) {
                 v->kit = false;
                 continue;
             }
+            /* analog: a slow drift of a few cents, its own rate per voice, so the three saws wander against each other */
+            v->drift_phase += 0.31f / sr;
+            if (v->drift_phase >= 1.0f) v->drift_phase -= 1.0f;
+            float drift = 1.0f + 0.0016f * sinf(TWO_PI * v->drift_phase + (float)i * 1.3f);
             float detunes[3] = {1.0f, 1.0042f, 0.9958f};   /* the saws: the note, and +-7 cents */
             float saws = 0.0f;
             for (int k = 0; k < 3; ++k) {
-                v->phase[k] += v->freq * detunes[k] / sr;
+                v->phase[k] += v->freq * detunes[k] * drift / sr;
                 if (v->phase[k] >= 1.0f) v->phase[k] -= 1.0f;
                 saws += 2.0f * v->phase[k] - 1.0f;
             }
@@ -124,7 +129,10 @@ float topo_voices_sample(topo_voices_t *vs) {
             v->lp1 += a * (raw - v->lp1);
             v->lp2 += a * (v->lp1 - v->lp2);
             v->lp3 += a * (v->lp2 - v->lp3);
-            out += v->lp3 * v->env * 0.35f;
+            /* analog: a soft saturation of the filter's output, and a little hiss under it */
+            float sat = tanhf(v->lp3 * 1.6f) * 0.8f;
+            float hiss = noise_next(&v->noise) * 0.004f;
+            out += (sat + hiss) * v->env * 0.35f;
         }
     }
     return out * 2.0f;   /* makeup gain after the drum saturation and the darker strings */

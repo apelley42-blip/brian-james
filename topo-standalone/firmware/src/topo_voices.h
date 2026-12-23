@@ -29,6 +29,7 @@ typedef struct {
     float lp1, lp2, lp3;  /* the strings' low-pass; the kit's wash uses lp1 */
     float hp_lp;          /* the hat's high-pass state */
     uint32_t noise;       /* LCG state for the kit's noise */
+    float drift_phase;    /* the strings' slow analog pitch drift */
 } topo_voice_t;
 
 typedef struct {
