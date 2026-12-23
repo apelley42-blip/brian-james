@@ -16,7 +16,7 @@ static topo_fm1_controls_t ctl;
  * The standalone's control code works in matrix ids, as the device's input does. */
 static const uint8_t BTN_MATRIX[14] = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 0, 1};
 
-static uint32_t rng(void) {                  /* PROB rolls: xorshift, seeded once */
+static uint32_t topo_app_rng(void) {                  /* PROB rolls: xorshift, seeded once */
     static uint32_t s = 0x9E3779B9u;
     s ^= s << 13; s ^= s >> 17; s ^= s << 5;
     return s;
@@ -25,7 +25,7 @@ static uint32_t rng(void) {                  /* PROB rolls: xorshift, seeded onc
 int template_ble_off(void) { return 1; }
 
 void app_init(void) {
-    topo_engine_init(&engine, rng);
+    topo_engine_init(&engine, topo_app_rng);
     topo_fm1_controls_init(&ctl);
 }
 
