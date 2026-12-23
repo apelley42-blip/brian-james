@@ -17,6 +17,8 @@
 #include "topo_keys.h"
 
 #define TOPO_ENGINE_SR 44100.0f
+/* 24-bit output at -6 dBFS, the same ceiling Topo uses (its Q15 mix << 7) */
+#define TOPO_OUT_FULL_SCALE (8388607.0f * 0.5f)
 
 typedef struct {
     topo_scheduler_t sched;

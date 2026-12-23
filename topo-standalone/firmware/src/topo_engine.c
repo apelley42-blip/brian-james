@@ -76,7 +76,7 @@ void topo_engine_render_i24(topo_engine_t *e, int32_t *lr, uint32_t frames) {
         uint32_t n = frames > 256u ? 256u : frames;
         topo_engine_render(e, buf, n);
         for (uint32_t i = 0; i < 2u * n; ++i)
-            lr[i] = (int32_t)(buf[i] * 8388607.0f);
+            lr[i] = (int32_t)(buf[i] * TOPO_OUT_FULL_SCALE);
         lr += 2u * n;
         frames -= n;
     }
