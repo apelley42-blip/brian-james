@@ -13,6 +13,7 @@
 #include "topo_reverb_plate.h"
 #include "topo_echo.h"
 #include "topo_drone.h"
+#include "topo_keys.h"
 
 #define SR 44100.0f
 
@@ -29,6 +30,7 @@ static topo_reverb_t rev;
 static topo_reverb_plate_t plate;
 static topo_echo_t echo;
 static topo_drone_t drone;
+static topo_keys_t keys;
 static topo_event_t events[TOPO_MAX_EVENTS];
 static topo_event_t kept[TOPO_MAX_EVENTS];
 
@@ -58,15 +60,16 @@ int main(int argc, char **argv) {
     topo_echo_set_head2(&echo, 0.75f);
     const float hg[4] = {1.0f, 1.0f, 0.5f, 0.5f};
 
-    /* the TOPO drone: the default F major 9 chord (F3 C4 E4 G4) held under the garden */
+    /* the TOPO drone: its chord is whatever keys are held. The render holds F3 C4 E4 G4 from the start */
     topo_drone_init(&drone, SR, 72.0f);
     topo_drone_set_engine(&drone, TOPO_DRONE_PD_HYBRID);
     topo_drone_set_knobs(&drone, 0.25f, 0.72f, 0.38f, 0.60f);
-    const uint8_t chord[4] = {53, 60, 64, 67};
-    for (uint8_t k = 0; k < 4; ++k)
-        topo_drone_voice_event(&drone, k, chord[k], 0, true);
-
-    topo_scheduler_start_garden(&sched, 0u);
+    topo_keys_init(&keys);
+    topo_keys_press(&keys, 53);
+    topo_keys_press(&keys, 60);
+    topo_keys_press(&keys, 64);
+    topo_keys_press(&keys, 67);
+    topo_keys_set_hold(&keys, true);   /* KEY HOLD: the garden starts after TOPO_GARDEN_START_MS */
 
     FILE *f = fopen(argv[1], "wb");
     if (!f) { perror("fopen"); return 1; }
@@ -79,10 +82,14 @@ int main(int argc, char **argv) {
     uint32_t written = 0;
     for (uint32_t ms = 0; written < total; ++ms) {
         /* the scheduler and the driver run once a millisecond; the samples of that millisecond follow */
+        topo_scheduler_set_key_state(&sched, keys.hold_latched, topo_keys_any_held(&keys), ms);
+        topo_keys_sync_drone(&keys, &drone);
         size_t n = topo_scheduler_tick(&sched, ms, events, TOPO_MAX_EVENTS);
         size_t kn = 0;
         for (size_t i = 0; i < n; ++i)
-            if (events[i].part == TOPO_PART_GLITCH || events[i].part == TOPO_PART_STRINGS)
+            if (events[i].part == TOPO_PART_GLITCH || events[i].part == TOPO_PART_STRINGS ||
+                events[i].part == TOPO_PART_SHIMMER || events[i].part == TOPO_PART_LOW_ANCHOR ||
+                events[i].part == TOPO_PART_KALIMBA)
                 kept[kn++] = events[i];
         topo_voice_driver_feed(&drv, kept, kn, ms);
         topo_voice_driver_tick(&drv, ms, &voices, topo_voices_event);

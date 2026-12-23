@@ -7,11 +7,12 @@ typedef struct {
     int ons, offs, active, peak;
     uint32_t last_on_ms[TOPO_VOICE_SLOTS];
     uint8_t last_midi[TOPO_VOICE_SLOTS];
+    topo_garden_part_id_t last_part[TOPO_VOICE_SLOTS];
     uint32_t now;
     int ons_at_now;
 } rec_t;
 
-static void record(void *ctx, uint8_t slot, uint8_t midi, int16_t detune, bool on) {
+static void record(void *ctx, uint8_t slot, topo_garden_part_id_t part, uint8_t midi, int16_t detune, bool on) {
     rec_t *r = (rec_t *)ctx;
     (void)detune;
     if (on) {
@@ -20,6 +21,7 @@ static void record(void *ctx, uint8_t slot, uint8_t midi, int16_t detune, bool o
         if (r->active > r->peak) r->peak = r->active;
         r->last_on_ms[slot] = r->now;
         r->last_midi[slot] = midi;
+        r->last_part[slot] = part;
     } else {
         r->offs++;
         r->active--;

@@ -11,10 +11,12 @@ extern "C" {
 #define TOPO_PENDING_MAX 64u      /* notes waiting for their start time (ratchet hits included) */
 
 /* Called for each voice change. on = true starts midi_note on slot; on = false releases that slot. */
-typedef void (*topo_voice_fn)(void *ctx, uint8_t slot, uint8_t midi_note, int16_t detune_cents, bool on);
+typedef void (*topo_voice_fn)(void *ctx, uint8_t slot, topo_garden_part_id_t part, uint8_t midi_note,
+                              int16_t detune_cents, bool on);
 
 typedef struct {
     bool active;
+    topo_garden_part_id_t part;
     uint8_t midi_note;
     uint32_t off_ms;          /* when this voice is released */
 } topo_voice_slot_t;
@@ -23,6 +25,7 @@ typedef struct {
     bool used;
     uint32_t at_ms;           /* when the note starts */
     uint32_t dur_ms;          /* how long it sounds */
+    topo_garden_part_id_t part;
     uint8_t midi_note;
     int16_t detune_cents;
 } topo_pending_note_t;
