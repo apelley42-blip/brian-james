@@ -2,6 +2,8 @@
  * Brian James for the FM-1 (fm1-base app): the standalone engine, the flat control map and the keys. */
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
+#include <math.h>
 #include "app.h"
 #include "topo_engine.h"
 #include "topo_fm1_controls.h"
@@ -27,15 +29,29 @@ void app_init(void) {
     topo_fm1_controls_init(&ctl);
 }
 
+/* the loudest sample of the last block (24-bit), read by the screen */
+static volatile int32_t app_peak;
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12) {
+    uint32_t i;
+    int32_t pk = 0, v;
     (void)master_q12;                        /* the master knob is analogue: not in the map */
     topo_engine_render_i24(&engine, lr, n);
+    for (i = 0; i < 2u * n; i++) {
+        v = lr[i] < 0 ? -lr[i] : lr[i];
+        if (v > pk)
+            pk = v;
+    }
+    app_peak = pk;
 }
 
 void app_panic(void) { }
-void app_ui_init(void) { }
+static void paint_screen(void);
+
+void app_ui_init(void) { paint_screen(); }
 
 void app_frame(void) {
+    static uint32_t last_draw;
     int32_t enc[TOPO_FM1_ENC_COUNT];
     uint32_t raw = (uint32_t)plat_buttons(), mx = 0;
     uint32_t notes = (uint32_t)plat_keys();
@@ -46,6 +62,141 @@ void app_frame(void) {
         enc[r] = plat_enc((int)r);
     topo_fm1_sync_keys(&engine.keys, notes, mx);
     topo_fm1_controls_update(&engine, &ctl, enc, mx);
+    if (plat_ms() - last_draw >= 100u) {
+        last_draw = plat_ms();
+        paint_screen();
+    }
+}
+
+
+/* The screen, 240 x 240: the terrain from the garden gate design (a glitched contour map), the hold, the garden
+ * parts and the last control turned. Redrawn about five times a second. */
+#define MC_OCHRE 56517u
+
+static void map_ellipse_rot(int32_t cx, int32_t cy, int32_t rx, int32_t ry, float tilt, uint32_t ph, float wob_amp)
+{
+    enum { N = 28 };
+    uint32_t k;
+    int32_t px = 0, py = 0, x, y;
+    float ca = cosf(tilt), sa = sinf(tilt);
+    for (k = 0; k <= N; k++) {
+        float th = 6.2831853f * (float)k / (float)N;
+        float wob = 1.0f + wob_amp * sinf(3.0f * th + (float)ph);
+        float ex = (float)rx * wob * cosf(th), ey = (float)ry * wob * sinf(th);
+        x = cx + (int32_t)(ex * ca - ey * sa + (ex >= 0 ? 0.5f : -0.5f));
+        y = cy + (int32_t)(ex * sa + ey * ca + (ey >= 0 ? 0.5f : -0.5f));
+        if (k > 0 && py >= 24 && py <= 140 && y >= 24 && y <= 140)
+            cv_line(px, py, x, y, MC_OCHRE);
+        px = x;
+        py = y;
+    }
+}
+
+#define MC_GREEN 10821u
+#define MC_RIVER 23770u
+
+static const int32_t TREES[10][2] = {{30, 50}, {44, 120}, {70, 40}, {180, 50}, {210, 84}, {200, 130}, {150, 36}, {96, 128}, {230, 40}, {20, 90}};
+
+static void map_tree(int32_t x, int32_t y)
+{
+    cv_rect(x, y, 1, 1, MC_GREEN);
+    cv_rect(x - 1, y + 1, 3, 1, MC_GREEN);
+    cv_rect(x - 2, y + 2, 5, 1, MC_GREEN);
+    cv_rect(x, y + 3, 1, 1, MC_GREEN);
+}
+
+static void map_river(float lvl)
+{
+    static const int32_t RIVER[8][2] = {{0, 130}, {40, 118}, {80, 126}, {120, 112}, {160, 120}, {200, 100}, {240, 108}, {240, 108}};
+    uint32_t i;
+    for (i = 0; i < 6; i++) {
+        int32_t x0 = RIVER[i][0], y0 = RIVER[i][1] + (int32_t)(lvl * 4.0f * sinf((float)x0 * 0.1f) + 0.5f);
+        int32_t x1 = RIVER[i + 1][0], y1 = RIVER[i + 1][1] + (int32_t)(lvl * 4.0f * sinf((float)x1 * 0.1f) + 0.5f);
+        if (y0 >= 24 && y0 <= 140 && y1 >= 24 && y1 <= 140)
+            cv_line(x0, y0, x1, y1, MC_RIVER);
+    }
+}
+
+static void map_draw(float size, float wob, float lvl)
+{
+    /* one irregular mountain: each contour ring sits a little off the peak and wobbles on its own; the sound
+     * swells the rings, lifts the peak and roughens the edges */
+    uint32_t j;
+    int32_t cx = 120, cy = 84 - (int32_t)(6.0f * lvl + 0.5f);
+    float tilt = 0.2f * lvl;
+    for (j = 0; j < 8; j++) {
+        float fj = (float)j;
+        int32_t rx = (int32_t)((float)(12 + 7 * (int32_t)j) * size + 0.5f);
+        int32_t ry = (int32_t)((float)rx * (0.6f + 0.1f * sinf(fj * 1.7f)) + 0.5f);
+        int32_t ox = (int32_t)((float)rx * 0.12f * sinf(fj * 2.3f) + 0.5f);
+        int32_t oy = (int32_t)((float)ry * 0.15f * cosf(fj * 1.9f) + 0.5f);
+        float w = wob * (1.0f + 0.9f * sinf(fj * 2.7f + 0.5f));
+        map_ellipse_rot(cx + ox, cy + oy, rx, ry, tilt + 0.15f * sinf(fj * 1.3f), j * 3u, w);
+    }
+    map_river(lvl);
+    for (j = 0; j < 10; j++)
+        map_tree(TREES[j][0], TREES[j][1]);
+}
+
+/* The garden gate screen on 240 x 240, following the design: the header, the terrain (rows 28 to 136), then the
+ * KEY HOLD timer with its bar (y 150 to 176), the three garden parts (y 180 to 214), the voice cells (y 216) and
+ * the foot (y 228). The canvas holds 240 x 144 at most, so the screen is painted in two bands; AT turns a screen
+ * row into the band's own row. */
+static int32_t band_y, band_h;
+#define AT(x, y, f, str, c) do { int32_t yy_ = (y) - band_y; \
+    if (yy_ >= 0 && yy_ + 11 <= band_h) cv_text((x), yy_, (f), (str), (c)); } while (0)
+
+static void paint_screen(void) {
+    static const char *const PART[3] = {"SHIMMER", "LOW ANCHOR", "KALIMBA"};
+    static const char *const NOTES[3] = {"E4 G4 A4 1/4", "C2 A1 G1 1/4", "C5 G5 E5 1/8"};
+    static uint32_t hold_since;
+    static int was_held;
+    static const int32_t BAND_Y[2] = {0, 144}, BAND_H[2] = {144, 96};
+    static float lvl;
+    char t[32];
+    uint32_t i, b, now = plat_ms(), secs10, n = 0;
+    float peak = (float)app_peak / 8388607.0f;
+    lvl = peak > lvl ? peak : lvl * 0.85f;
+    if (lvl > 1.0f)
+        lvl = 1.0f;
+    int held = engine.keys.hold_latched ? 1 : 0, garden = engine.sched.transport_running ? 1 : 0;
+    int32_t fill;
+    if (held && !was_held)
+        hold_since = now;
+    was_held = held;
+    secs10 = held ? (now - hold_since) / 100u : 0u;
+    for (i = 0; i < TOPO_VOICE_SLOTS; i++)
+        if (engine.voices.v[i].on)
+            n++;
+    for (b = 0; b < 2; b++) {
+        band_y = BAND_Y[b];
+        band_h = BAND_H[b];
+        cv_begin(240, (uint32_t)band_h, C_BLACK);
+        if (band_y == 0) {
+            AT(4, 6, &FONT_B, "BRIAN JAMES", C_WHITE);
+            AT(164, 9, &FONT_XS, held ? "HOLD ON" : "HOLD OFF", held ? C_HI : C_GRAY);
+            map_draw(0.92f + 0.3f * lvl, 0.08f + 0.2f * lvl, lvl);
+        } else {
+            snprintf(t, sizeof t, "%u.%u s", (unsigned)(secs10 / 10u), (unsigned)(secs10 % 10u));
+            AT(4, 150, &FONT_B, t, C_WHITE);
+            AT(110, 156, &FONT_XS, "/ 20 s", C_GRAY);
+            fill = (int32_t)(secs10 >= 200u ? 232 : secs10 * 232u / 200u);
+            cv_rect(4, 170 - band_y, 232, 6, C_LINE);
+            if (fill > 0)
+                cv_rect(4, 170 - band_y, fill, 6, C_HI);
+            for (i = 0; i < 3; i++) {
+                int32_t y = 180 + (int32_t)i * 11;
+                AT(4, y, &FONT_XS, PART[i], garden ? C_HI : C_GRAY);
+                AT(120, y, &FONT_XS, NOTES[i], C_DIM);
+            }
+            snprintf(t, sizeof t, "VOICES %u/%d", (unsigned)n, (int)TOPO_VOICE_SLOTS);
+            AT(4, 216, &FONT_XS, t, C_GRAY);
+            for (i = 0; i < TOPO_VOICE_SLOTS && i < 8u; i++)
+                cv_rect(92 + (int32_t)i * 18, 217 - band_y, 16, 9, i < n ? C_HI : C_LINE);
+            AT(4, 228, &FONT_XS, "DRONE TOPO: silent till hold", C_DIM);
+        }
+        cv_blit(0, (uint32_t)band_y);
+    }
 }
 
 void app_input_only(void) { app_frame(); }
