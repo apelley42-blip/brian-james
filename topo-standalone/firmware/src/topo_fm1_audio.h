@@ -12,7 +12,7 @@
 void topo_audio_start(topo_engine_t *e);
 /* Stops the codec (IRQ masked, DMA off). */
 void topo_audio_stop(void);
-/* The ALNK0 interrupt body. The ALNK0 vector in the BSP's isr_alnk0 calls this. */
+/* The ALNK0 interrupt body (see fm1_alnk0_irq in topo_fm1_audio.c). */
 void topo_audio_isr(void);
 
 #endif

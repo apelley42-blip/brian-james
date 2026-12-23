@@ -12,7 +12,7 @@ void topo_audio_start(topo_engine_t *e) {
     engine = e;
     for (i = 0; i < 2u * 2u * TOPO_AUDIO_HALF_FRAMES; ++i)
         abuf[i] = 0;
-    /* the BSP's isr_alnk0 (fm1_isr.S) calls topo_audio_isr */
+    /* the BSP's isr_alnk0 (bsp/chip/fm1_isr.S) calls fm1_alnk0_irq, which calls topo_audio_isr */
     fm1_audio_init(abuf, 2u * TOPO_AUDIO_HALF_FRAMES, isr_alnk0, 3);
 }
 
@@ -29,4 +29,9 @@ void topo_audio_isr(void) {
         topo_engine_render_i24(engine, o, TOPO_AUDIO_HALF_FRAMES);
         fm1_audio_ack_half();
     }
+}
+
+/* The BSP's isr_alnk0 (bsp/chip/fm1_isr.S) saves registers and calls this C body. */
+void fm1_alnk0_irq(void) {
+    topo_audio_isr();
 }
