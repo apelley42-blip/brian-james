@@ -73,16 +73,40 @@ void app_frame(void) {
  * parts and the last control turned. Redrawn about five times a second. */
 #define MC_OCHRE 56517u
 
+#define MAP_N 28
+static float MAP_COS[MAP_N + 1], MAP_SIN[MAP_N + 1], MAP_C3[MAP_N + 1], MAP_S3[MAP_N + 1];
+static int map_tables_ready;
+
+/* the circle's points, worked out once: cos and sin of each step, and of three steps (the wobble) */
+static void map_tables(void)
+{
+    uint32_t k;
+    if (map_tables_ready)
+        return;
+    for (k = 0; k <= MAP_N; k++) {
+        float th = 6.2831853f * (float)k / (float)MAP_N;
+        MAP_COS[k] = cosf(th);
+        MAP_SIN[k] = sinf(th);
+        MAP_C3[k] = cosf(3.0f * th);
+        MAP_S3[k] = sinf(3.0f * th);
+    }
+    map_tables_ready = 1;
+}
+
 static void map_ellipse_rot(int32_t cx, int32_t cy, int32_t rx, int32_t ry, float tilt, uint32_t ph, float wob_amp)
 {
-    enum { N = 28 };
     uint32_t k;
     int32_t px = 0, py = 0, x, y;
-    float ca = cosf(tilt), sa = sinf(tilt);
-    for (k = 0; k <= N; k++) {
-        float th = 6.2831853f * (float)k / (float)N;
-        float wob = 1.0f + wob_amp * sinf(3.0f * th + (float)ph);
-        float ex = (float)rx * wob * cosf(th), ey = (float)ry * wob * sinf(th);
+    float ca, sa, cph, sph;
+    map_tables();
+    ca = cosf(tilt);
+    sa = sinf(tilt);
+    cph = cosf((float)ph);
+    sph = sinf((float)ph);
+    for (k = 0; k <= MAP_N; k++) {
+        /* sin(3 th + ph) = sin 3th cos ph + cos 3th sin ph */
+        float wob = 1.0f + wob_amp * (MAP_S3[k] * cph + MAP_C3[k] * sph);
+        float ex = (float)rx * wob * MAP_COS[k], ey = (float)ry * wob * MAP_SIN[k];
         x = cx + (int32_t)(ex * ca - ey * sa + (ex >= 0 ? 0.5f : -0.5f));
         y = cy + (int32_t)(ex * sa + ey * ca + (ey >= 0 ? 0.5f : -0.5f));
         if (k > 0 && py >= 24 && py <= 140 && y >= 24 && y <= 140)
