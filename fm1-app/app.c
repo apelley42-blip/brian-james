@@ -168,19 +168,42 @@ static void map_tree(int32_t x, int32_t y)
     cv_rect(x, y + 3, 1, 1, MC_GREEN);
 }
 
-static void map_river(float lvl)
+/* hw: the river's half-width in pixels, 0..3, from the wet send: each line is drawn hw pixels either side of the centre */
+static void map_river(float lvl, int32_t hw)
 {
     static const int32_t RIVER[8][2] = {{0, 130}, {40, 118}, {80, 126}, {120, 112}, {160, 120}, {200, 100}, {240, 108}, {240, 108}};
     uint32_t i;
+    int32_t dy;
     for (i = 0; i < 6; i++) {
         int32_t x0 = RIVER[i][0], y0 = RIVER[i][1] + (int32_t)(lvl * 4.0f * fm_sinf((float)x0 * 0.1f) + 0.5f);
         int32_t x1 = RIVER[i + 1][0], y1 = RIVER[i + 1][1] + (int32_t)(lvl * 4.0f * fm_sinf((float)x1 * 0.1f) + 0.5f);
-        if (y0 >= 24 && y0 <= 140 && y1 >= 24 && y1 <= 140)
-            cv_line(x0, y0, x1, y1, MC_RIVER);
+        for (dy = -hw; dy <= hw; dy++) {
+            if (y0 + dy >= 24 && y0 + dy <= 140 && y1 + dy >= 24 && y1 + dy <= 140)
+                cv_line(x0, y0 + dy, x1, y1 + dy, MC_RIVER);
+        }
     }
 }
 
-static void map_draw(float size, float wob, float lvl)
+/* The garden's view: wet is the average wet send over the five garden parts (0..1); tree_on says which of the
+ * ten trees show. Each part owns two trees: one shows at half density and two at full, none when the part is muted. */
+static void garden_view(float *wet, uint8_t tree_on[10])
+{
+    float sum = 0.0f;
+    uint32_t p, t;
+    for (p = 1; p <= 5; p++)
+        sum += engine.voices.wet[p];
+    *wet = sum / 5.0f;
+    for (p = 1; p <= 5; p++) {
+        uint32_t d = engine.sched.part_density[p];
+        uint32_t n = engine.sched.part_on[p] ? (d * 2u + 99u) / 100u : 0u;
+        if (n > 2u)
+            n = 2u;
+        for (t = 0; t < 2; t++)
+            tree_on[(p - 1) * 2 + t] = (uint8_t)(t < n ? 1 : 0);
+    }
+}
+
+static void map_draw(float size, float wob, float lvl, float wet, const uint8_t tree_on[10])
 {
     /* one irregular mountain: each contour ring sits a little off the peak and wobbles on its own; the sound
      * swells the rings, lifts the peak and roughens the edges */
@@ -196,9 +219,10 @@ static void map_draw(float size, float wob, float lvl)
         float w = wob * (1.0f + 0.9f * fm_sinf(fj * 2.7f + 0.5f));
         map_ellipse_rot(cx + ox, cy + oy, rx, ry, tilt + 0.15f * fm_sinf(fj * 1.3f), j * 3u, w);
     }
-    map_river(lvl);
+    map_river(lvl, (int32_t)(wet * 3.0f + 0.5f));
     for (j = 0; j < 10; j++)
-        map_tree(TREES[j][0], TREES[j][1]);
+        if (tree_on[j])
+            map_tree(TREES[j][0], TREES[j][1]);
 }
 
 /* The garden gate screen on 240 x 240, following the design: the header, the terrain (rows 28 to 136), then the
@@ -238,7 +262,12 @@ static void paint_screen(void) {
         if (band_y == 0) {
             AT(4, 6, &FONT_B, "BRIAN JAMES", C_WHITE);
             AT(164, 9, &FONT_XS, held ? "HOLD ON" : "HOLD OFF", held ? C_HI : C_GRAY);
-            map_draw(0.92f + 0.3f * lvl, 0.08f + 0.2f * lvl, lvl);
+            {
+                float wet;
+                uint8_t tree_on[10];
+                garden_view(&wet, tree_on);
+                map_draw(0.92f + 0.3f * lvl, 0.08f + 0.2f * lvl, lvl, wet, tree_on);
+            }
         } else {
             {
                 uint32_t k = put_u(t, secs10 / 10u);
