@@ -113,7 +113,7 @@ void app_frame(void) {
 #define MC_OCHRE 56517u
 
 #define MAP_N 28
-static float MAP_COS[MAP_N + 1], MAP_SIN[MAP_N + 1], MAP_C3[MAP_N + 1], MAP_S3[MAP_N + 1];
+static float MAP_COS[MAP_N + 1], MAP_SIN[MAP_N + 1], MAP_IRR[MAP_N + 1], MAP_TAIL[MAP_N + 1];
 static int map_tables_ready;
 
 /* the circle's points, worked out once: cos and sin of each step, and of three steps (the wobble) */
@@ -126,8 +126,15 @@ static void map_tables(void)
         float th = 6.2831853f * (float)k / (float)MAP_N;
         MAP_COS[k] = fm_cosf(th);
         MAP_SIN[k] = fm_sinf(th);
-        MAP_C3[k] = fm_cosf(3.0f * th);
-        MAP_S3[k] = fm_sinf(3.0f * th);
+        /* one irregular outline, shared by every ring: a three-lobed bulge with smaller lobes and a dent, scaled
+         * so it never exceeds 1 in size */
+        MAP_IRR[k] = (fm_sinf(3.0f * th) + 0.6f * fm_sinf(5.0f * th + 1.3f) + 0.5f * fm_cosf(2.0f * th + 0.7f)) / 2.1f;
+        /* a long lobe trailing to the lower-left, as on the steep-slope map: a shared outline that every ring
+         * follows, so the rings still nest */
+        {
+            float t = 0.5f + 0.5f * fm_cosf(th - 2.36f);
+            MAP_TAIL[k] = t * t * t - 0.2f;
+        }
     }
     map_tables_ready = 1;
 }
@@ -136,15 +143,13 @@ static void map_ellipse_rot(int32_t cx, int32_t cy, int32_t rx, int32_t ry, floa
 {
     uint32_t k;
     int32_t px = 0, py = 0, x, y;
-    float ca, sa, cph, sph;
+    float ca, sa;
+    (void)ph;
     map_tables();
     ca = fm_cosf(tilt);
     sa = fm_sinf(tilt);
-    cph = fm_cosf((float)ph);
-    sph = fm_sinf((float)ph);
     for (k = 0; k <= MAP_N; k++) {
-        /* sin(3 th + ph) = sin 3th cos ph + cos 3th sin ph */
-        float wob = 1.0f + wob_amp * (MAP_S3[k] * cph + MAP_C3[k] * sph);
+        float wob = (1.0f + wob_amp * MAP_IRR[k]) * (1.0f + 0.35f * MAP_TAIL[k]);
         float ex = (float)rx * wob * MAP_COS[k], ey = (float)ry * wob * MAP_SIN[k];
         x = cx + (int32_t)(ex * ca - ey * sa + (ex >= 0 ? 0.5f : -0.5f));
         y = cy + (int32_t)(ex * sa + ey * ca + (ey >= 0 ? 0.5f : -0.5f));
@@ -217,6 +222,57 @@ static void garden_view(float *wet, uint8_t tree_on[10])
     }
 }
 
+/* a long, irregular ridge outline: an ellipse whose edge is pushed in and out by a few harmonics, with its own
+ * seed, so each bank hill has a shape of its own rather than an oval */
+static void map_blob(int32_t cx, int32_t cy, float rx, float ry, float tilt, float seed, float amp)
+{
+    uint32_t k;
+    int32_t px = 0, py = 0;
+    float ca = fm_cosf(tilt), sa = fm_sinf(tilt);
+    for (k = 0; k <= MAP_N; k++) {
+        float th = 6.2831853f * (float)k / (float)MAP_N;
+        float r = 1.0f + amp * (fm_sinf(2.0f * th + seed) + 0.6f * fm_sinf(3.0f * th + 2.0f * seed) +
+                               0.4f * fm_sinf(5.0f * th + 3.0f * seed));
+        float ex = rx * r * fm_cosf(th), ey = ry * r * fm_sinf(th);
+        int32_t x = cx + (int32_t)(ex * ca - ey * sa + (ex >= 0 ? 0.5f : -0.5f));
+        int32_t y = cy + (int32_t)(ex * sa + ey * ca + (ey >= 0 ? 0.5f : -0.5f));
+        if (k > 0 && py >= 24 && py <= 140 && y >= 24 && y <= 140)
+            cv_line(px, py, x, y, MC_OCHRE);
+        px = x;
+        py = y;
+    }
+}
+
+/* hills along the river's north bank: one at each bend of the course, in mixed sizes (some much larger), each a
+ * long irregular ridge, with a smaller one inside the larger ones */
+static void map_banks(void)
+{
+    static const int32_t BX[7] = {0, 40, 80, 120, 160, 200, 240};
+    static const int32_t BY[7] = {130, 118, 126, 112, 120, 100, 108};
+    static const float BR[7] = {6.0f, 16.0f, 5.0f, 18.0f, 7.0f, 14.0f, 5.5f};
+    uint32_t i;
+    for (i = 0; i < 7; i++) {
+        float rx = BR[i] * 1.8f * TERRAIN_K;
+        float ry = rx * 0.4f;
+        int32_t hx = tx_(BX[i]);
+        int32_t hy = ty_((float)BY[i]) - (int32_t)(ry + 6.0f);
+        float tilt = 0.12f * ((float)i - 3.0f);
+        if (hy > 128)
+            hy = 128;
+        if (hy < 30)
+            hy = 30;
+        /* leave out a hill that would sit inside the mountain's outline */
+        {
+            float ex = (float)(hx - 120) / (70.0f + rx), ey = (float)(hy - 84) / (40.0f + ry);
+            if (ex * ex + ey * ey < 1.0f)
+                continue;
+        }
+        map_blob(hx, hy, rx, ry, tilt, 1.7f * (float)i, 0.18f);
+        if (rx > 12.0f)
+            map_blob(hx, hy, rx * 0.5f, ry * 0.5f, tilt, 0.9f * (float)i + 1.0f, 0.18f);
+    }
+}
+
 static void map_draw(float size, float wob, float lvl, float wet, const uint8_t tree_on[10])
 {
     /* one irregular mountain: each contour ring sits a little off the peak and wobbles on its own; the sound
@@ -226,20 +282,22 @@ static void map_draw(float size, float wob, float lvl, float wet, const uint8_t 
     float tilt = 0.2f * lvl;
     /* twelve contours, closer together near the summit as on a real map; they drift further off the peak and
      * wobble more as they fall, and every fourth one is an index contour, drawn twice to read heavier */
-    for (j = 0; j < 12; j++) {
+    for (j = 2; j < 7; j++) {
         float fj = (float)j;
-        float base = 3.0f + 4.0f * fj + 0.25f * fj * fj;
-        int32_t rx = (int32_t)(base * size * TERRAIN_K + 0.5f);
-        int32_t ry = (int32_t)((float)rx * (0.55f + 0.1f * fm_sinf(fj * 1.7f)) + 0.5f);
-        int32_t ox = (int32_t)((float)rx * (0.08f + 0.02f * fj) * fm_sinf(fj * 2.3f) + 0.5f);
-        int32_t oy = (int32_t)((float)ry * (0.08f + 0.02f * fj) * fm_cosf(fj * 1.9f) + 0.5f);
-        float w = wob * (0.8f + 0.05f * fj) * (1.0f + 0.4f * fm_sinf(fj * 2.7f + 0.5f));
-        float tl = tilt + 0.15f * fm_sinf(fj * 1.3f);
-        map_ellipse_rot(cx + ox, cy + oy, rx, ry, tl, j * 3u, w);
-        if ((j % 4u) == 3u)
-            map_ellipse_rot(cx + ox + 1, cy + oy, rx, ry, tl, j * 3u, w);
+        float base = 3.0f + 7.0f * fj + 0.5f * fj * fj;
+        int32_t rx = (int32_t)(base * size * TERRAIN_K * 1.0f + 0.5f);
+        int32_t ry = (int32_t)((float)rx * 0.72f + 0.5f);
+        /* the rings are scaled copies of one shape: same squash, tilt, centre and wobble phase, so each ring stays
+         * outside the one inside it. The wobble is a share of the gap to the next ring (0.45 at most), which keeps
+         * the rings apart. */
+        float gap = (7.5f + fj) * size * TERRAIN_K * 1.0f;
+        float w = (0.45f * wob / 0.28f) * gap / (float)rx;
+        map_ellipse_rot(cx, cy, rx, ry, tilt, 0u, w);
+        if ((j % 3u) == 2u)
+            map_ellipse_rot(cx + 1, cy, rx, ry, tilt, 0u, w);
     }
     map_river(lvl, (int32_t)(wet * 3.0f + 0.5f));
+    map_banks();
     for (j = 0; j < 10; j++)
         if (tree_on[j])
             map_tree(tx_(TREES[j][0]), ty_((float)TREES[j][1]));
