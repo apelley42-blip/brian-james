@@ -6,6 +6,7 @@ usb_product = "BRIAN JAMES FM-1"
 o2 = ["../topo-standalone/firmware/src/topo_drone.c","../topo-standalone/firmware/src/topo_echo.c","../topo-standalone/firmware/src/topo_engine.c","../topo-standalone/firmware/src/topo_fm1_controls.c","../topo-standalone/firmware/src/topo_fm1_errno.c","../topo-standalone/firmware/src/topo_fm1_keys.c","../topo-standalone/firmware/src/topo_keys.c","../topo-standalone/firmware/src/topo_lut.c","../topo-standalone/firmware/src/topo_reverb.c","../topo-standalone/firmware/src/topo_reverb_plate.c","../topo-standalone/firmware/src/topo_reverb_room.c","../topo-standalone/firmware/src/topo_reverb_spring.c","../topo-standalone/firmware/src/topo_standalone_core.c","../topo-standalone/firmware/src/topo_voice_driver.c","../topo-standalone/firmware/src/topo_voices.c"]
 include = ["../topo-standalone/firmware/src"]
 words = "words.tsv"
+usb_audio_mem = "app"   # the USB audio rings lent by the app while the computer streams, not static RAM
 ble = false
 ble_central = false
 companion = false
