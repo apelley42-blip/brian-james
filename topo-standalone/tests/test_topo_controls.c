@@ -64,15 +64,17 @@ int main(void) {
     topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_OCTUP);
     CHECK(topo_fm1_octave == -1, "OCT+: back to -1");
 
-    /* FX toggles the reverb on a press only */
+    /* FX toggles the reverb on release, a tap only */
     CHECK(engine.reverb_on, "FX: reverb starts on");
     topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_FX);
-    CHECK(!engine.reverb_on, "FX: press turns reverb off");
+    CHECK(engine.reverb_on, "FX: press alone does nothing");
     topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_FX);
-    CHECK(!engine.reverb_on, "FX: holding does not toggle again");
+    CHECK(engine.reverb_on, "FX: holding does nothing");
     topo_fm1_controls_update(&engine, &c, enc, 0);
+    CHECK(!engine.reverb_on, "FX: release turns reverb off");
     topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_FX);
-    CHECK(engine.reverb_on, "FX: second press turns reverb back on");
+    topo_fm1_controls_update(&engine, &c, enc, 0);
+    CHECK(engine.reverb_on, "FX: second tap turns reverb back on");
 
     /* PLAY toggles the garden on a press */
     CHECK(!engine.sched.transport_running, "PLAY: garden starts stopped");

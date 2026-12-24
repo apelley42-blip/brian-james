@@ -46,6 +46,7 @@ typedef struct {
     uint32_t epoch;             /* PROB shift: +1 at each loop top after the first loop of a start */
     uint32_t loops_started;     /* loop tops seen since the start (the first does not count as a shift) */
     uint32_t accum_us;          /* time owed to the next step */
+    uint8_t roll_pct;           /* this loop's random density factor, 85..115 (set at each loop top) */
 } topo_garden_part_state_t;
 
 /* A note to play, produced by topo_scheduler_tick. */
@@ -69,6 +70,8 @@ typedef struct {
     uint32_t last_tick_ms;
     uint16_t bpm;
     topo_rng_fn rng;            /* NULL: every roll is 0, so every note plays */
+    bool part_on[TOPO_PART_COUNT];        /* false: the part keeps its clock but plays nothing */
+    uint8_t part_density[TOPO_PART_COUNT];/* 0..200 %, 100 = as written; scales the gated notes' chance */
     topo_garden_part_state_t parts[TOPO_PART_COUNT];
 } topo_scheduler_t;
 

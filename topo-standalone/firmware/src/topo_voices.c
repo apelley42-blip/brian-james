@@ -48,11 +48,17 @@ static float decay_k(float seconds, float sr) {
 
 void topo_voices_init(topo_voices_t *vs, float sample_rate) {
     vs->sample_rate = sample_rate;
+    vs->dry_acc = vs->send_acc = 0.0f;
+    for (uint32_t i = 0; i < TOPO_PART_COUNT; ++i) {
+        vs->level[i] = 1.0f;                     /* as written: the dry and the send are the same signal */
+        vs->wet[i] = 1.0f;
+    }
     for (uint32_t i = 0; i < TOPO_VOICE_SLOTS; ++i) {
         topo_voice_t *v = &vs->v[i];
         v->on = false;
         v->kind = TV_NONE;
         v->midi = 0;
+        v->part = 0;
         v->freq = 0.0f;
         v->phase[0] = v->phase[1] = v->phase[2] = 0.0f;
         v->sine_phase = 0.0f;
@@ -86,6 +92,7 @@ void topo_voices_event(void *ctx, uint8_t slot, topo_garden_part_id_t part, uint
         default: v->kind = TV_NONE; return;      /* the drone's notes are not these voices */
     }
     v->midi = midi_note;
+    v->part = (uint8_t)part;
     v->on = true;
     v->t = 0.0f;
     v->freq = midi_hz(midi_note, detune_cents);
@@ -101,9 +108,20 @@ void topo_voices_event(void *ctx, uint8_t slot, topo_garden_part_id_t part, uint
     }
 }
 
+/* Adds one voice's sample to the dry sum (by the part's level) and the send sum (by its wet amount). */
+static void emit(topo_voices_t *vs, const topo_voice_t *v, float s) {
+    vs->dry_acc += s * vs->level[v->part];
+    vs->send_acc += s * vs->wet[v->part];
+}
+
+float topo_voices_send(const topo_voices_t *vs) {
+    return vs->send_acc;
+}
+
 float topo_voices_sample(topo_voices_t *vs) {
     const float sr = vs->sample_rate;
-    float out = 0.0f;
+    vs->dry_acc = 0.0f;
+    vs->send_acc = 0.0f;
     for (uint32_t i = 0; i < TOPO_VOICE_SLOTS; ++i) {
         topo_voice_t *v = &vs->v[i];
         if (v->kind == TV_NONE)
@@ -142,7 +160,7 @@ float topo_voices_sample(topo_voices_t *vs) {
                 v->env = 0.0f;
                 v->on = false;
             }
-            out += y * v->env * 0.6f;
+            emit(vs, v, y * v->env * 0.6f);
             continue;
         }
 
@@ -173,7 +191,7 @@ float topo_voices_sample(topo_voices_t *vs) {
             v->lp2 += lp_coef(700.0f, sr) * (v->lp1 - v->lp2);
             v->lp3 += lp_coef(700.0f, sr) * (v->lp2 - v->lp3);
             float sat = topo_fast_tanh(v->lp3 * 1.6f) * 0.8f;
-            out += (sat + noise_next(&v->noise) * 0.004f) * v->env * 0.35f * 2.0f;
+            emit(vs, v, (sat + noise_next(&v->noise) * 0.004f) * v->env * 0.35f * 2.0f);
             continue;
         }
 
@@ -193,7 +211,7 @@ float topo_voices_sample(topo_voices_t *vs) {
                 v->kind = TV_NONE;
                 continue;
             }
-            out += y * v->env * 0.09f;
+            emit(vs, v, y * v->env * 0.09f);
             continue;
         }
 
@@ -212,7 +230,7 @@ float topo_voices_sample(topo_voices_t *vs) {
             float sq = v->phase[0] < 0.5f ? 0.12f : -0.12f;
             y = topo_fsin(v->phase[0]) * 0.7f + sq;
             v->lp1 += lp_coef(300.0f, sr) * (y - v->lp1);
-            out += v->lp1 * v->env * 0.2f;
+            emit(vs, v, v->lp1 * v->env * 0.2f);
             continue;
         }
 
@@ -232,9 +250,9 @@ float topo_voices_sample(topo_voices_t *vs) {
                 v->kind = TV_NONE;
                 continue;
             }
-            out += y * v->env * 0.15f;
+            emit(vs, v, y * v->env * 0.15f);
             continue;
         }
     }
-    return out;
+    return vs->dry_acc;
 }

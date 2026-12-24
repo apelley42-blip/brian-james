@@ -167,6 +167,10 @@ void topo_scheduler_init(topo_scheduler_t *sched) {
     sched->last_tick_ms = 0u;
     sched->bpm = TOPO_GARDEN_BPM;
     sched->rng = NULL;
+    for (uint32_t i = 0; i < TOPO_PART_COUNT; ++i) {
+        sched->part_on[i] = true;
+        sched->part_density[i] = 100u;
+    }
     reset_parts(sched);
 }
 
@@ -208,13 +212,26 @@ static size_t fire_step(topo_scheduler_t *sched, topo_garden_part_state_t *p,
     if (p->step_pos == 0u) {
         if (p->loops_started++ > 0u)
             p->epoch++;                       /* a loop top: the PROBs shift (not on the first loop) */
+        /* a random density factor for this loop, 85..115 %, so each pass through the loop differs */
+        p->roll_pct = sched->rng ? (uint8_t)(85u + sched->rng() % 31u) : 100u;
     }
+    if (!sched->part_on[p->id])
+        return 0;                             /* muted: the clock runs on, nothing sounds */
+    /* density: the knob, times the loop's random factor, times a slow swell of +-20 % over 16 s of the clock */
+    uint32_t dens = (uint32_t)sched->part_density[p->id] * p->roll_pct / 100u;
+    float swell = fm_sinf(6.2831853f * (float)(sched->last_tick_ms % 16000u) / 16000.0f);
+    dens = (uint32_t)((float)dens * (1.0f + 0.2f * swell));
     for (uint8_t k = 0; k < p->note_count; ++k) {
         const topo_garden_note_t *note = &p->notes[k];
         if (note->start_step != p->step_pos)
             continue;
         uint32_t roll = sched->rng ? sched->rng() % 100u : 0u;
-        uint8_t chance = note->base_prob ? probability_for(note->base_prob, p->epoch) : 100u;
+        uint32_t chance = note->base_prob ? probability_for(note->base_prob, p->epoch) : 100u;
+        if (note->base_prob) {                /* density moves only the gated notes; the always-on ones stay */
+            chance = chance * dens / 100u;
+            if (chance > 100u)
+                chance = 100u;
+        }
         if (roll >= chance)
             continue;                         /* this time the note is left out */
         if (n < max_events) {

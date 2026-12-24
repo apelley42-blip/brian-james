@@ -34,18 +34,24 @@ typedef struct {
     float hp_lp;          /* the hat's high-pass state */
     float drift_phase;    /* the strings' analog drift */
     uint32_t noise;       /* LCG state */
+    uint8_t part;         /* the garden part that started this voice: its level and wet send apply */
 } topo_voice_t;
 
 typedef struct {
     topo_voice_t v[TOPO_VOICE_SLOTS];
     float sample_rate;
+    float level[TOPO_PART_COUNT];   /* per part: how much goes straight to the dry mix, 0..1.5 (1 = as written) */
+    float wet[TOPO_PART_COUNT];     /* per part: how much goes to the room and echo sends, 0..1 (1 = as written) */
+    float dry_acc, send_acc;        /* the last sample's dry and send sums */
 } topo_voices_t;
 
 void topo_voices_init(topo_voices_t *vs, float sample_rate);
 /* The driver's voice callback: pass the bank as ctx. */
 void topo_voices_event(void *ctx, uint8_t slot, topo_garden_part_id_t part, uint8_t midi_note,
                        int16_t detune_cents, bool on);
-/* One sample of every sounding voice, summed (about -1 .. 1 before the reverbs). */
+/* One sample of every sounding voice, summed by each part's level (about -1 .. 1 before the reverbs). */
 float topo_voices_sample(topo_voices_t *vs);
+/* The same sample summed by each part's wet send, for the room and echo. */
+float topo_voices_send(const topo_voices_t *vs);
 
 #endif

@@ -83,14 +83,19 @@ void topo_engine_render(topo_engine_t *e, float *lr, uint32_t frames) {
         }
         float dl, dr;
         topo_drone_sample(&e->drone, &dl, &dr);
-        float dry = topo_voices_sample(&e->voices) + 0.25f * (dl + dr);
-        int32_t rin = (int32_t)(dry * 8000.0f), rout = 0;
+        /* the dry mix takes each part's level; the room and echo take its wet send. At the defaults (1 and 1)
+         * the two are the same signal, so the sound is unchanged. */
+        float vd = topo_voices_sample(&e->voices);
+        float vw = topo_voices_send(&e->voices);
+        float dry = vd + 0.25f * (dl + dr);
+        float send = vw + 0.25f * (dl + dr);
+        int32_t rin = (int32_t)(send * 8000.0f), rout = 0;
         topo_reverb_process(&e->rev, &rin, &rout, 1, 64, 64, 2580, 0);
         float room = e->reverb_on ? (float)rout / 8000.0f : 0.0f;
         const float pl = 0.0f, pr = 0.0f;   /* no plate in this build (its 72 KB of RAM) */
         float el, er, xl, xr;
         const float hg[4] = {1.0f, 1.0f, 0.5f, 0.5f};
-        topo_echo_tick(&e->echo, dry * 0.5f, hg, 0.25f, 0.001f, &el, &er, &xl, &xr);
+        topo_echo_tick(&e->echo, send * 0.5f, hg, 0.25f, 0.001f, &el, &er, &xl, &xr);
         lr[2 * f] = clip1(dry * 0.7f + room * 0.5f + pl * 0.25f + el * 0.3f + xl * 0.2f);
         lr[2 * f + 1] = clip1(dry * 0.7f + room * 0.5f + pr * 0.25f + er * 0.3f + xr * 0.2f);
         e->sample_index++;
