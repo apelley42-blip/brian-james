@@ -160,6 +160,12 @@ static void map_ellipse_rot(int32_t cx, int32_t cy, int32_t rx, int32_t ry, floa
 
 static const int32_t TREES[10][2] = {{30, 50}, {44, 120}, {70, 40}, {180, 50}, {210, 84}, {200, 130}, {150, 36}, {96, 128}, {230, 40}, {20, 90}};
 
+/* The terrain (mountain, river, trees) is drawn at three quarters size about the centre (120, 84), which leaves
+ * room at the edges of the top band. */
+#define TERRAIN_K 0.75f
+static int32_t tx_(int32_t x) { return (int32_t)(120.0f + ((float)x - 120.0f) * TERRAIN_K + 0.5f); }
+static int32_t ty_(float y) { return (int32_t)(84.0f + (y - 84.0f) * TERRAIN_K + 0.5f); }
+
 static void map_tree(int32_t x, int32_t y)
 {
     cv_rect(x, y, 1, 1, MC_GREEN);
@@ -175,8 +181,10 @@ static void map_river(float lvl, int32_t hw)
     uint32_t i;
     int32_t dy;
     for (i = 0; i < 6; i++) {
-        int32_t x0 = RIVER[i][0], y0 = RIVER[i][1] + (int32_t)(lvl * 4.0f * fm_sinf((float)x0 * 0.1f) + 0.5f);
-        int32_t x1 = RIVER[i + 1][0], y1 = RIVER[i + 1][1] + (int32_t)(lvl * 4.0f * fm_sinf((float)x1 * 0.1f) + 0.5f);
+        float yf0 = (float)RIVER[i][1] + lvl * 4.0f * fm_sinf((float)RIVER[i][0] * 0.1f);
+        float yf1 = (float)RIVER[i + 1][1] + lvl * 4.0f * fm_sinf((float)RIVER[i + 1][0] * 0.1f);
+        int32_t x0 = tx_(RIVER[i][0]), y0 = ty_(yf0);
+        int32_t x1 = tx_(RIVER[i + 1][0]), y1 = ty_(yf1);
         for (dy = -hw; dy <= hw; dy++) {
             if (y0 + dy >= 24 && y0 + dy <= 140 && y1 + dy >= 24 && y1 + dy <= 140)
                 cv_line(x0, y0 + dy, x1, y1 + dy, MC_RIVER);
@@ -208,11 +216,11 @@ static void map_draw(float size, float wob, float lvl, float wet, const uint8_t 
     /* one irregular mountain: each contour ring sits a little off the peak and wobbles on its own; the sound
      * swells the rings, lifts the peak and roughens the edges */
     uint32_t j;
-    int32_t cx = 120, cy = 84 - (int32_t)(6.0f * lvl + 0.5f);
+    int32_t cx = 120, cy = ty_(84.0f - 6.0f * lvl);
     float tilt = 0.2f * lvl;
     for (j = 0; j < 8; j++) {
         float fj = (float)j;
-        int32_t rx = (int32_t)((float)(12 + 7 * (int32_t)j) * size + 0.5f);
+        int32_t rx = (int32_t)((float)(12 + 7 * (int32_t)j) * size * TERRAIN_K + 0.5f);
         int32_t ry = (int32_t)((float)rx * (0.6f + 0.1f * fm_sinf(fj * 1.7f)) + 0.5f);
         int32_t ox = (int32_t)((float)rx * 0.12f * fm_sinf(fj * 2.3f) + 0.5f);
         int32_t oy = (int32_t)((float)ry * 0.15f * fm_cosf(fj * 1.9f) + 0.5f);
@@ -222,7 +230,7 @@ static void map_draw(float size, float wob, float lvl, float wet, const uint8_t 
     map_river(lvl, (int32_t)(wet * 3.0f + 0.5f));
     for (j = 0; j < 10; j++)
         if (tree_on[j])
-            map_tree(TREES[j][0], TREES[j][1]);
+            map_tree(tx_(TREES[j][0]), ty_((float)TREES[j][1]));
 }
 
 /* The garden gate screen on 240 x 240, following the design: the header, the terrain (rows 28 to 136), then the
