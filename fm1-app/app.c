@@ -178,16 +178,29 @@ static void map_tree(int32_t x, int32_t y)
 static void map_river(float lvl, int32_t hw)
 {
     static const int32_t RIVER[8][2] = {{0, 130}, {40, 118}, {80, 126}, {120, 112}, {160, 120}, {200, 100}, {240, 108}, {240, 108}};
-    uint32_t i;
+    /* the course is sampled at four points per segment and bends across its line, as a stream does, so it reads
+     * as a meandering river rather than straight strokes */
+    int32_t px[25], py[25];
+    uint32_t i, s, n = 0, k;
     int32_t dy;
     for (i = 0; i < 6; i++) {
-        float yf0 = (float)RIVER[i][1] + lvl * 4.0f * fm_sinf((float)RIVER[i][0] * 0.1f);
-        float yf1 = (float)RIVER[i + 1][1] + lvl * 4.0f * fm_sinf((float)RIVER[i + 1][0] * 0.1f);
-        int32_t x0 = tx_(RIVER[i][0]), y0 = ty_(yf0);
-        int32_t x1 = tx_(RIVER[i + 1][0]), y1 = ty_(yf1);
+        for (s = 0; s < 4; s++) {
+            float t = (float)s / 4.0f;
+            float xf = (float)RIVER[i][0] + ((float)RIVER[i + 1][0] - (float)RIVER[i][0]) * t;
+            float yb = (float)RIVER[i][1] + ((float)RIVER[i + 1][1] - (float)RIVER[i][1]) * t;
+            float bend = 3.0f * fm_sinf(xf * 0.13f + 1.0f) + 1.5f * fm_sinf(xf * 0.37f);
+            px[n] = tx_((int32_t)xf);
+            py[n] = ty_(yb + bend + lvl * 4.0f * fm_sinf(xf * 0.1f));
+            n++;
+        }
+    }
+    px[n] = tx_(RIVER[6][0]);
+    py[n] = ty_((float)RIVER[6][1] + lvl * 4.0f * fm_sinf((float)RIVER[6][0] * 0.1f));
+    n++;
+    for (k = 0; k + 1 < n; k++) {
         for (dy = -hw; dy <= hw; dy++) {
-            if (y0 + dy >= 24 && y0 + dy <= 140 && y1 + dy >= 24 && y1 + dy <= 140)
-                cv_line(x0, y0 + dy, x1, y1 + dy, MC_RIVER);
+            if (py[k] + dy >= 24 && py[k] + dy <= 140 && py[k + 1] + dy >= 24 && py[k + 1] + dy <= 140)
+                cv_line(px[k], py[k] + dy, px[k + 1], py[k + 1] + dy, MC_RIVER);
         }
     }
 }
@@ -218,14 +231,20 @@ static void map_draw(float size, float wob, float lvl, float wet, const uint8_t 
     uint32_t j;
     int32_t cx = 120, cy = ty_(84.0f - 6.0f * lvl);
     float tilt = 0.2f * lvl;
-    for (j = 0; j < 8; j++) {
+    /* twelve contours, closer together near the summit as on a real map; they drift further off the peak and
+     * wobble more as they fall, and every fourth one is an index contour, drawn twice to read heavier */
+    for (j = 0; j < 12; j++) {
         float fj = (float)j;
-        int32_t rx = (int32_t)((float)(12 + 7 * (int32_t)j) * size * TERRAIN_K + 0.5f);
-        int32_t ry = (int32_t)((float)rx * (0.6f + 0.1f * fm_sinf(fj * 1.7f)) + 0.5f);
-        int32_t ox = (int32_t)((float)rx * 0.12f * fm_sinf(fj * 2.3f) + 0.5f);
-        int32_t oy = (int32_t)((float)ry * 0.15f * fm_cosf(fj * 1.9f) + 0.5f);
-        float w = wob * (1.0f + 0.9f * fm_sinf(fj * 2.7f + 0.5f));
-        map_ellipse_rot(cx + ox, cy + oy, rx, ry, tilt + 0.15f * fm_sinf(fj * 1.3f), j * 3u, w);
+        float base = 3.0f + 4.0f * fj + 0.25f * fj * fj;
+        int32_t rx = (int32_t)(base * size * TERRAIN_K + 0.5f);
+        int32_t ry = (int32_t)((float)rx * (0.55f + 0.1f * fm_sinf(fj * 1.7f)) + 0.5f);
+        int32_t ox = (int32_t)((float)rx * (0.08f + 0.02f * fj) * fm_sinf(fj * 2.3f) + 0.5f);
+        int32_t oy = (int32_t)((float)ry * (0.08f + 0.02f * fj) * fm_cosf(fj * 1.9f) + 0.5f);
+        float w = wob * (0.8f + 0.05f * fj) * (1.0f + 0.4f * fm_sinf(fj * 2.7f + 0.5f));
+        float tl = tilt + 0.15f * fm_sinf(fj * 1.3f);
+        map_ellipse_rot(cx + ox, cy + oy, rx, ry, tl, j * 3u, w);
+        if ((j % 4u) == 3u)
+            map_ellipse_rot(cx + ox + 1, cy + oy, rx, ry, tl, j * 3u, w);
     }
     map_river(lvl, (int32_t)(wet * 3.0f + 0.5f));
     for (j = 0; j < 10; j++)
