@@ -117,6 +117,19 @@ int main(void) {
         assert(c.knob[0] == knob0);
         topo_fm1_controls_update(&e, &c, enc, 0);
 
+        /* K2 and K3 with FX held toggle the clock swell and the loop randomness; both start on */
+        assert(e.sched.density_swell && e.sched.density_random);
+        topo_fm1_controls_update(&e, &c, enc, 1u << TOPO_FM1_BTN_FX);
+        enc[TOPO_FM1_ENC_K2] = 1;
+        topo_fm1_controls_update(&e, &c, enc, 1u << TOPO_FM1_BTN_FX);
+        enc[TOPO_FM1_ENC_K2] = 0;
+        assert(!e.sched.density_swell);
+        enc[TOPO_FM1_ENC_K3] = -1;
+        topo_fm1_controls_update(&e, &c, enc, 1u << TOPO_FM1_BTN_FX);
+        enc[TOPO_FM1_ENC_K3] = 0;
+        assert(!e.sched.density_random);
+        topo_fm1_controls_update(&e, &c, enc, 0);
+
         /* keys: F3 (key 0) mutes SHIMMER only while FX is held, and a second press unmutes it */
         assert(e.sched.part_on[TOPO_PART_SHIMMER]);
         topo_fm1_controls_update(&e, &c, enc, 1u << TOPO_FM1_BTN_FX);

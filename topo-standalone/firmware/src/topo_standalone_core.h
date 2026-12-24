@@ -72,6 +72,8 @@ typedef struct {
     topo_rng_fn rng;            /* NULL: every roll is 0, so every note plays */
     bool part_on[TOPO_PART_COUNT];        /* false: the part keeps its clock but plays nothing */
     uint8_t part_density[TOPO_PART_COUNT];/* 0..200 %, 100 = as written; scales the gated notes' chance */
+    bool density_random;        /* each loop draws a random factor, 85..115 % (off: 100 %) */
+    bool density_swell;         /* a slow +-20 % swell over 16 s of the clock (off: none) */
     topo_garden_part_state_t parts[TOPO_PART_COUNT];
 } topo_scheduler_t;
 

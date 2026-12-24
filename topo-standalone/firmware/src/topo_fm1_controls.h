@@ -14,6 +14,9 @@
  *   ALGORITHM level of the cursor part (dry)
  *   PRESETS   wet send of the cursor part (room and echo)
  *   KNOB 1    density of the cursor part (100 % = as written; the gated notes only)
+ *   KNOB 2    clock swell on / off (all parts)
+ *   KNOB 3    loop randomness on / off (all parts)
+ *   KNOB 4    still the drone's chorus
  *   KEYS 0-4  mute or unmute one part each: F3 SHIMMER, F#3 LOW ANCHOR, G3 KALIMBA, G#3 GLITCH, A3 STRINGS
  * MASTER is not an encoder in Topo's panel map, so it is left to the analogue path. */
 #ifndef TOPO_FM1_CONTROLS_H

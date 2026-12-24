@@ -80,6 +80,15 @@ void topo_fm1_controls_update(topo_engine_t *e, topo_fm1_controls_t *c, const in
             e->sched.part_density[part] = (uint8_t)(d < 0 ? 0 : (d > DENSITY_MAX ? DENSITY_MAX : d));
             c->fx_chord = true;
         }
+        /* K2 toggles the clock swell and K3 the loop randomness, on any detent (all parts share them) */
+        if (enc[TOPO_FM1_ENC_K2] != 0) {
+            e->sched.density_swell = !e->sched.density_swell;
+            c->fx_chord = true;
+        }
+        if (enc[TOPO_FM1_ENC_K3] != 0) {
+            e->sched.density_random = !e->sched.density_random;
+            c->fx_chord = true;
+        }
         /* keys 0-4 mute or unmute the part at the same position: 0 SHIMMER, 1 LOW ANCHOR, 2 KALIMBA, 3 GLITCH, 4 STRINGS */
         for (uint32_t k = 0; k < TOPO_FM1_CURSOR_PARTS; ++k) {
             if ((key_rising >> k) & 1u) {
@@ -108,11 +117,11 @@ void topo_fm1_controls_update(topo_engine_t *e, topo_fm1_controls_t *c, const in
         }
     }
 
-    /* KNOB 1-4: the drone's four knobs, applied together when any of them moved. KNOB 1 is the density with FX held. */
+    /* KNOB 1-4: the drone's four knobs, applied together when any of them moved. With FX held, K1-K3 are the garden's. */
     {
         uint32_t moved = 0;
         for (uint32_t i = 0; i < 4; ++i) {
-            if (i == 0 && fx_held)
+            if (i < 3 && fx_held)     /* with FX held, K1-K3 edit the garden; K4 stays the drone's chorus */
                 continue;
             int32_t d = enc[TOPO_FM1_ENC_K1 + i];
             if (d != 0) {

@@ -283,8 +283,12 @@ static void paint_screen(void) {
                 cv_rect(4, 170 - band_y, fill, 6, C_HI);
             for (i = 0; i < 3; i++) {
                 int32_t y = 180 + (int32_t)i * 11;
-                AT(4, y, &FONT_XS, PART[i], garden ? C_HI : C_GRAY);
-                AT(120, y, &FONT_XS, NOTES[i], C_DIM);
+                /* the FX chord's cursor part gets a '>' and a muted part says MUTED in place of its notes */
+                int muted = !engine.sched.part_on[i + 1];
+                if (ctl.cursor == i)
+                    AT(0, y, &FONT_XS, ">", C_HI);
+                AT(8, y, &FONT_XS, PART[i], garden && !muted ? C_HI : C_GRAY);
+                AT(120, y, &FONT_XS, muted ? "MUTED" : NOTES[i], muted ? C_GRAY : C_DIM);
             }
             {
                 uint32_t k = 0;
@@ -299,6 +303,13 @@ static void paint_screen(void) {
             for (i = 0; i < TOPO_VOICE_SLOTS && i < 8u; i++)
                 cv_rect(92 + (int32_t)i * 18, 217 - band_y, 16, 9, i < n ? C_HI : C_LINE);
             AT(4, 228, &FONT_XS, "DRONE TOPO: silent till hold", C_DIM);
+            if (ctl.cursor >= 3) {   /* the cursor is on GLITCH or STRINGS, which have no row of their own */
+                int gl = ctl.cursor == 3;
+                int muted_cur = !engine.sched.part_on[gl ? TOPO_PART_GLITCH : TOPO_PART_STRINGS];
+                const char *s = gl ? (muted_cur ? "> GLITCH MUTED" : "> GLITCH")
+                                   : (muted_cur ? "> STRINGS MUTED" : "> STRINGS");
+                AT(150, 228, &FONT_XS, s, C_HI);
+            }
         }
         cv_blit(0, (uint32_t)band_y);
     }
