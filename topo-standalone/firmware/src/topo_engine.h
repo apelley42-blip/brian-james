@@ -36,6 +36,9 @@ typedef struct {
     bool reverb_on;             /* FX: the room and plate reverbs in the mix */
 } topo_engine_t;
 
+/* The MIDI note nearest to midi (within six semitones) whose pitch class is one of the n held chord notes. */
+int topo_garden_follow_chord(int midi, const uint8_t *chord, uint8_t n);
+
 /* Sets up every part. rng is the PROB roll source (NULL: every roll plays). */
 void topo_engine_init(topo_engine_t *e, uint32_t (*rng)(void));
 /* Interleaved stereo float frames, about -1..1. Advances the clock by frames. */

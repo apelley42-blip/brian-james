@@ -29,6 +29,23 @@ void topo_engine_init(topo_engine_t *e, uint32_t (*rng)(void)) {
     e->sample_index = 0u;
 }
 
+int topo_garden_follow_chord(int midi, const uint8_t *chord, uint8_t n) {
+    int best = midi;
+    int best_abs = 1000;
+    for (uint8_t i = 0; i < n; ++i) {
+        /* the shortest signed step from midi to a note of this pitch class, in -5..6 semitones */
+        int delta = (((int)chord[i] - midi) % 12 + 12) % 12;
+        if (delta > 6)
+            delta -= 12;
+        int a = delta < 0 ? -delta : delta;
+        if (a < best_abs) {
+            best_abs = a;
+            best = midi + delta;
+        }
+    }
+    return best;
+}
+
 /* one millisecond of control: keys, the garden clock, the voice driver */
 static void control_tick(topo_engine_t *e) {
     topo_scheduler_set_key_state(&e->sched, e->keys.hold_latched, topo_keys_any_held(&e->keys), e->ms);
@@ -40,6 +57,18 @@ static void control_tick(topo_engine_t *e) {
         if (p == TOPO_PART_GLITCH || p == TOPO_PART_STRINGS || p == TOPO_PART_SHIMMER ||
             p == TOPO_PART_LOW_ANCHOR || p == TOPO_PART_KALIMBA)
             e->kept[kn++] = e->events[i];
+    }
+    /* the pitched parts follow the held chord: each note moves to the nearest held note's pitch class, keeping
+     * its octave. With no keys held the tables play as written. GLITCH is a kit, so it is never moved. */
+    if (topo_keys_any_held(&e->keys)) {
+        uint8_t chord[TOPO_KEYS_MAX_CHORD];
+        uint8_t cn = topo_keys_chord(&e->keys, chord);
+        for (size_t i = 0; i < kn; ++i) {
+            if (e->kept[i].part == TOPO_PART_GLITCH)
+                continue;
+            int m = topo_garden_follow_chord(e->kept[i].midi_note, chord, cn);
+            e->kept[i].midi_note = (uint8_t)(m < 0 ? 0 : (m > 127 ? 127 : m));
+        }
     }
     topo_voice_driver_feed(&e->drv, e->kept, kn, e->ms);
     topo_voice_driver_tick(&e->drv, e->ms, &e->voices, topo_voices_event);
