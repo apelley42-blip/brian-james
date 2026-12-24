@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Ported from Topo (firmware/src/fx.c, rev_spring): Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments. */
 #include "topo_reverb_spring.h"
-#include <math.h>
+#include "fastmath.h"
 
 #define SP_MASK (TOPO_SPRING_LOOP_SAMPLES - 1u)
 #define SP_N TOPO_SPRING_AP_STAGES
@@ -40,7 +40,7 @@ void topo_reverb_spring_process(topo_reverb_spring_t *s, int16_t *ln, const int3
     int32_t L = s->sp_size >> 8;
     s->sp_ph += 2u * 551133u;                        /* the wobble: 2 * LFO_INC[24], as Topo's fx.c */
     float phase = (float)s->sp_ph * 6.2831853f / 4294967296.0f;
-    int32_t w = (s->sp_size >> 1) + (int32_t)(sinf(phase) * 384.0f);   /* the far end, Q8, 1.5 samples deep */
+    int32_t w = (s->sp_size >> 1) + (int32_t)(fm_sinf(phase) * 384.0f);   /* the far end, Q8, 1.5 samples deep */
     int32_t L2 = w >> 8, f = w & 255, L3 = (L * 3) >> 2;
     for (uint32_t i = 0; i < n; ++i) {
         uint32_t wp = s->sp_w, j = (wp & 3u) * (SP_N + 1u);

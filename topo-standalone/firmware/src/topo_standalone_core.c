@@ -1,5 +1,5 @@
 #include "topo_standalone_core.h"
-#include <math.h>
+#include "fastmath.h"
 
 /* The garden's notes, as firmware/src/topo_garden.c has them. */
 static const topo_garden_note_t k_shimmer_notes[] = {
@@ -79,7 +79,7 @@ uint8_t ratchet_hits(uint8_t configured_hits) {
 }
 
 float cents_to_ratio(int16_t cents) {
-    return powf(2.0f, (float)cents / 1200.0f);
+    return fm_powf(2.0f, (float)cents / 1200.0f);
 }
 
 void topo_pool_init(topo_pool_allocator_t *pool, uint8_t *backing, size_t capacity) {

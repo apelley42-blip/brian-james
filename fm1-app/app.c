@@ -1,9 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Brian James for the FM-1 (fm1-base app): the standalone engine, the flat control map and the keys. */
-#include <stdlib.h>
-#include <string.h>
-#include <stdio.h>
-#include <math.h>
+#include "fastmath.h"
 #include "app.h"
 #include "topo_engine.h"
 #include "topo_fm1_controls.h"
@@ -27,6 +24,16 @@ int template_ble_off(void) { return 1; }
 void app_init(void) {
     topo_engine_init(&engine, topo_app_rng);
     topo_fm1_controls_init(&ctl);
+}
+
+/* digits of v into d (no terminator); returns how many: the device has no stdio */
+static uint32_t put_u(char *d, uint32_t v)
+{
+    char tmp[12];
+    uint32_t n = 0, i;
+    do { tmp[n++] = (char)('0' + v % 10u); v /= 10u; } while (v);
+    for (i = 0; i < n; i++) d[i] = tmp[n - 1 - i];
+    return n;
 }
 
 /* the loudest sample of the last block (24-bit), read by the screen */
@@ -85,10 +92,10 @@ static void map_tables(void)
         return;
     for (k = 0; k <= MAP_N; k++) {
         float th = 6.2831853f * (float)k / (float)MAP_N;
-        MAP_COS[k] = cosf(th);
-        MAP_SIN[k] = sinf(th);
-        MAP_C3[k] = cosf(3.0f * th);
-        MAP_S3[k] = sinf(3.0f * th);
+        MAP_COS[k] = fm_cosf(th);
+        MAP_SIN[k] = fm_sinf(th);
+        MAP_C3[k] = fm_cosf(3.0f * th);
+        MAP_S3[k] = fm_sinf(3.0f * th);
     }
     map_tables_ready = 1;
 }
@@ -99,10 +106,10 @@ static void map_ellipse_rot(int32_t cx, int32_t cy, int32_t rx, int32_t ry, floa
     int32_t px = 0, py = 0, x, y;
     float ca, sa, cph, sph;
     map_tables();
-    ca = cosf(tilt);
-    sa = sinf(tilt);
-    cph = cosf((float)ph);
-    sph = sinf((float)ph);
+    ca = fm_cosf(tilt);
+    sa = fm_sinf(tilt);
+    cph = fm_cosf((float)ph);
+    sph = fm_sinf((float)ph);
     for (k = 0; k <= MAP_N; k++) {
         /* sin(3 th + ph) = sin 3th cos ph + cos 3th sin ph */
         float wob = 1.0f + wob_amp * (MAP_S3[k] * cph + MAP_C3[k] * sph);
@@ -134,8 +141,8 @@ static void map_river(float lvl)
     static const int32_t RIVER[8][2] = {{0, 130}, {40, 118}, {80, 126}, {120, 112}, {160, 120}, {200, 100}, {240, 108}, {240, 108}};
     uint32_t i;
     for (i = 0; i < 6; i++) {
-        int32_t x0 = RIVER[i][0], y0 = RIVER[i][1] + (int32_t)(lvl * 4.0f * sinf((float)x0 * 0.1f) + 0.5f);
-        int32_t x1 = RIVER[i + 1][0], y1 = RIVER[i + 1][1] + (int32_t)(lvl * 4.0f * sinf((float)x1 * 0.1f) + 0.5f);
+        int32_t x0 = RIVER[i][0], y0 = RIVER[i][1] + (int32_t)(lvl * 4.0f * fm_sinf((float)x0 * 0.1f) + 0.5f);
+        int32_t x1 = RIVER[i + 1][0], y1 = RIVER[i + 1][1] + (int32_t)(lvl * 4.0f * fm_sinf((float)x1 * 0.1f) + 0.5f);
         if (y0 >= 24 && y0 <= 140 && y1 >= 24 && y1 <= 140)
             cv_line(x0, y0, x1, y1, MC_RIVER);
     }
@@ -151,11 +158,11 @@ static void map_draw(float size, float wob, float lvl)
     for (j = 0; j < 8; j++) {
         float fj = (float)j;
         int32_t rx = (int32_t)((float)(12 + 7 * (int32_t)j) * size + 0.5f);
-        int32_t ry = (int32_t)((float)rx * (0.6f + 0.1f * sinf(fj * 1.7f)) + 0.5f);
-        int32_t ox = (int32_t)((float)rx * 0.12f * sinf(fj * 2.3f) + 0.5f);
-        int32_t oy = (int32_t)((float)ry * 0.15f * cosf(fj * 1.9f) + 0.5f);
-        float w = wob * (1.0f + 0.9f * sinf(fj * 2.7f + 0.5f));
-        map_ellipse_rot(cx + ox, cy + oy, rx, ry, tilt + 0.15f * sinf(fj * 1.3f), j * 3u, w);
+        int32_t ry = (int32_t)((float)rx * (0.6f + 0.1f * fm_sinf(fj * 1.7f)) + 0.5f);
+        int32_t ox = (int32_t)((float)rx * 0.12f * fm_sinf(fj * 2.3f) + 0.5f);
+        int32_t oy = (int32_t)((float)ry * 0.15f * fm_cosf(fj * 1.9f) + 0.5f);
+        float w = wob * (1.0f + 0.9f * fm_sinf(fj * 2.7f + 0.5f));
+        map_ellipse_rot(cx + ox, cy + oy, rx, ry, tilt + 0.15f * fm_sinf(fj * 1.3f), j * 3u, w);
     }
     map_river(lvl);
     for (j = 0; j < 10; j++)
@@ -201,7 +208,12 @@ static void paint_screen(void) {
             AT(164, 9, &FONT_XS, held ? "HOLD ON" : "HOLD OFF", held ? C_HI : C_GRAY);
             map_draw(0.92f + 0.3f * lvl, 0.08f + 0.2f * lvl, lvl);
         } else {
-            snprintf(t, sizeof t, "%u.%u s", (unsigned)(secs10 / 10u), (unsigned)(secs10 % 10u));
+            {
+                uint32_t k = put_u(t, secs10 / 10u);
+                t[k++] = '.';
+                k += put_u(t + k, secs10 % 10u);
+                t[k++] = ' '; t[k++] = 's'; t[k] = 0;
+            }
             AT(4, 150, &FONT_B, t, C_WHITE);
             AT(110, 156, &FONT_XS, "/ 20 s", C_GRAY);
             fill = (int32_t)(secs10 >= 200u ? 232 : secs10 * 232u / 200u);
@@ -213,7 +225,15 @@ static void paint_screen(void) {
                 AT(4, y, &FONT_XS, PART[i], garden ? C_HI : C_GRAY);
                 AT(120, y, &FONT_XS, NOTES[i], C_DIM);
             }
-            snprintf(t, sizeof t, "VOICES %u/%d", (unsigned)n, (int)TOPO_VOICE_SLOTS);
+            {
+                uint32_t k = 0;
+                const char *lab = "VOICES ";
+                while (*lab) t[k++] = *lab++;
+                k += put_u(t + k, n);
+                t[k++] = '/';
+                k += put_u(t + k, (uint32_t)TOPO_VOICE_SLOTS);
+                t[k] = 0;
+            }
             AT(4, 216, &FONT_XS, t, C_GRAY);
             for (i = 0; i < TOPO_VOICE_SLOTS && i < 8u; i++)
                 cv_rect(92 + (int32_t)i * 18, 217 - band_y, 16, 9, i < n ? C_HI : C_LINE);
@@ -229,6 +249,7 @@ int app_file_busy(void) { return 0; }
 void app_file_changed(uint32_t obj) { (void)obj; }
 
 /* the host script's checks: the standalone's own state */
+#ifdef PLAT_HOST
 int app_expect(const char *what, int *got) {
     if (!strcmp(what, "octave"))
         *got = topo_fm1_octave;
@@ -250,3 +271,6 @@ int app_expect(const char *what, int *got) {
         return 0;
     return 1;
 }
+#else
+int app_expect(const char *what, int *got) { (void)what; (void)got; return 0; }   /* the host script only */
+#endif

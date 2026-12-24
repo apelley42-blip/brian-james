@@ -2,8 +2,7 @@
  * The TOPO drone, ported from Topo's drone_dsp.c (see topo_drone.h). Float. */
 #include "topo_drone.h"
 #include "topo_lut.h"
-#include <math.h>
-#include <string.h>
+#include "fastmath.h"
 
 #define TWO_PI 6.2831853f
 #define MAX_DETUNE_CENTS 35.0f
@@ -16,13 +15,13 @@ static const float DRIFT_MULT[TOPO_DRONE_VOICES] = {0.37f, 0.23f, 0.19f, 0.13f, 
 static const float VOICE_SPREAD[TOPO_DRONE_VOICES] = {-1.0f, -0.35f, 0.40f, 1.0f, -0.7f, 0.1f, 0.65f, -0.1f};
 
 static float wrap(float p) {
-    p -= floorf(p);
+    p -= fm_floorf(p);
     return p;
 }
 static float fsin(float p) { return topo_fsin(p); }
-static float tri(float p) { p = wrap(p); return 1.0f - 4.0f * fabsf(p - 0.5f); }
+static float tri(float p) { p = wrap(p); return 1.0f - 4.0f * fm_fabsf(p - 0.5f); }
 static float clampf(float x, float lo, float hi) { return x < lo ? lo : (x > hi ? hi : x); }
-static float soft_clip(float x) { return x / (1.0f + fabsf(x)); }
+static float soft_clip(float x) { return x / (1.0f + fm_fabsf(x)); }
 static float rand_bipolar(uint32_t *s) {
     *s = *s * 1664525u + 1013904223u;
     return ((float)(*s >> 8) * (1.0f / 8388608.0f)) - 1.0f;
@@ -30,7 +29,7 @@ static float rand_bipolar(uint32_t *s) {
 
 void topo_drone_init(topo_drone_t *d, float sample_rate, float bpm) {
     topo_lut_init();
-    memset(d, 0, sizeof *d);
+    { uint8_t *z = (uint8_t *)d; for (uint32_t i = 0; i < sizeof *d; i++) z[i] = 0; }
     d->sample_rate = sample_rate > 1000.0f ? sample_rate : 44100.0f;
     d->bpm = clampf(bpm, 30.0f, 240.0f);
     d->engine = TOPO_DRONE_PD_HYBRID;
@@ -62,7 +61,7 @@ void topo_drone_voice_event(void *ctx, uint8_t slot, uint8_t midi_note, int16_t 
     topo_drone_voice_t *v = &d->v[slot];
     v->on = on;
     if (on) {
-        v->freq = 440.0f * powf(2.0f, ((float)midi_note - 69.0f) / 12.0f) * powf(2.0f, (float)detune_cents / 1200.0f);
+        v->freq = 440.0f * fm_powf(2.0f, ((float)midi_note - 69.0f) / 12.0f) * fm_powf(2.0f, (float)detune_cents / 1200.0f);
         if (v->env < 1e-4f)
             v->env = 0.0f;                      /* the attack starts from where the voice is */
     }
@@ -75,8 +74,8 @@ void topo_drone_sample(topo_drone_t *d, float *out_l, float *out_r) {
     /* the shared tape: brownian sag, wow at half a bar, flutter at three per beat */
     float r_brown = rand_bipolar(&d->rng);
     d->brown_walk = clampf((d->brown_walk + r_brown * 0.00035f * d->warb) * 0.99992f, -1.0f, 1.0f);
-    float wow_hz = fmaxf(0.15f, bar_hz * 0.5f * (1.0f + 0.06f * d->brown_walk));
-    float flt_hz = fmaxf(1.0f, bps * 3.0f * (1.0f + 0.08f * d->brown_walk));
+    float wow_hz = fm_maxf(0.15f, bar_hz * 0.5f * (1.0f + 0.06f * d->brown_walk));
+    float flt_hz = fm_maxf(1.0f, bps * 3.0f * (1.0f + 0.08f * d->brown_walk));
     d->wow_phase = wrap(d->wow_phase + wow_hz * inv_sr);
     d->flt_phase = wrap(d->flt_phase + flt_hz * inv_sr);
     float wow = fsin(d->wow_phase);
@@ -93,7 +92,7 @@ void topo_drone_sample(topo_drone_t *d, float *out_l, float *out_r) {
             v->env = 0.0f;
             continue;
         }
-        float rate = fmaxf(0.015f, bar_hz * DRIFT_MULT[i] * (0.65f + d->chor * 0.7f));
+        float rate = fm_maxf(0.015f, bar_hz * DRIFT_MULT[i] * (0.65f + d->chor * 0.7f));
         v->drift_phase = wrap(v->drift_phase + rate * inv_sr);
         float dv = fsin(v->drift_phase);
         float det_cents = VOICE_SPREAD[i] * d->detune * MAX_DETUNE_CENTS;

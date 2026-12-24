@@ -23,7 +23,7 @@ static inline float topo_fast_tanh(float x) {
     float x2 = x * x;
     return x * (27.0f + x2) / (27.0f + 9.0f * x2);
 }
-#include <math.h>
+#include "fastmath.h"
 
 #define TWO_PI 6.2831853f
 
@@ -33,17 +33,17 @@ static float noise_next(uint32_t *s) {
 }
 
 static float midi_hz(uint8_t midi, int16_t detune_cents) {
-    return 440.0f * powf(2.0f, ((float)midi - 69.0f) / 12.0f) * powf(2.0f, (float)detune_cents / 1200.0f);
+    return 440.0f * fm_powf(2.0f, ((float)midi - 69.0f) / 12.0f) * fm_powf(2.0f, (float)detune_cents / 1200.0f);
 }
 
 /* a one-pole coefficient for a cutoff in Hz */
 static float lp_coef(float cutoff_hz, float sr) {
-    return 1.0f - expf(-TWO_PI * cutoff_hz / sr);
+    return 1.0f - fm_expf(-TWO_PI * cutoff_hz / sr);
 }
 
 /* an exponential decay per sample for a time constant in seconds (to -60 dB) */
 static float decay_k(float seconds, float sr) {
-    return expf(-6.9f / (seconds * sr));
+    return fm_expf(-6.9f / (seconds * sr));
 }
 
 void topo_voices_init(topo_voices_t *vs, float sample_rate) {

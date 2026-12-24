@@ -11,7 +11,6 @@
 #include "topo_voice_driver.h"
 #include "topo_voices.h"
 #include "topo_reverb.h"
-#include "topo_reverb_plate.h"
 #include "topo_echo.h"
 #include "topo_drone.h"
 #include "topo_keys.h"
@@ -25,7 +24,6 @@ typedef struct {
     topo_voice_driver_t drv;
     topo_voices_t voices;
     topo_reverb_t rev;
-    topo_reverb_plate_t plate;
     topo_echo_t echo;
     topo_drone_t drone;
     topo_keys_t keys;

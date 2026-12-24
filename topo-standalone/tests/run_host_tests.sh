@@ -5,6 +5,8 @@
 set -u
 cd "$(dirname "$0")/.."
 S=firmware/src
+# fastmath.h comes from fm1-base (include/): set FASTMATH_DIR to that folder
+FM_INC=${FASTMATH_DIR:?set FASTMATH_DIR to the fm1-base include folder (it holds fastmath.h)}
 OUT=${TMPDIR:-/tmp}/topo-host-tests
 mkdir -p "$OUT"
 HOST=$(ls $S/*.c | grep -v -E 'main_fm1|topo_fm1_audio|topo_fm1_start|topo_fm1_timer')
@@ -16,7 +18,7 @@ for t in tests/test_*.c; do
     else
         SRCS=$HOST
     fi
-    if ! gcc -std=c11 -O1 -I$S $SRCS "$t" -lm -o "$OUT/$n" 2>"$OUT/$n.err"; then
+    if ! gcc -std=c11 -O1 -I$S -I"$FM_INC" $SRCS "$t" -lm -o "$OUT/$n" 2>"$OUT/$n.err"; then
         fail=$((fail + 1)); echo "BUILD FAIL $n: $(grep -m1 error "$OUT/$n.err")"; continue
     fi
     if timeout 120 "$OUT/$n" >"$OUT/$n.out" 2>&1; then

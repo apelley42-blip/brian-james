@@ -35,10 +35,10 @@ int main(void) {
     assert(around > 0.0);                              /* the repeat lands near 0.5 s */
     assert(later < around);                            /* and decays */
 
-    /* 3. Full length kept: the tape is 62000 samples (5.6 s at 11.025 kHz). */
+    /* 3. The tape is 13781 samples (1.25 s at 11.025 kHz; shortened to fit the FM-1 RAM). */
     printf("tape: %u samples int16 (%u bytes), echoplex: %u bytes\n",
            (unsigned)TOPO_TAPE_N, (unsigned)(TOPO_TAPE_N * 2), (unsigned)(TOPO_PLEX_N * 2));
-    assert(TOPO_TAPE_N == 62000);
+    assert(TOPO_TAPE_N == 13781);
 
     printf("test_topo_echo: PASS\n");
     return 0;

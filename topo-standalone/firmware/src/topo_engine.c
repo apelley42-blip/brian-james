@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "topo_engine.h"
-#include <math.h>
+#include "fastmath.h"
 
 #define ENGINE_SR_INT 44100u
 
@@ -14,8 +14,6 @@ void topo_engine_init(topo_engine_t *e, uint32_t (*rng)(void)) {
     topo_voice_driver_init(&e->drv);
     topo_voices_init(&e->voices, TOPO_ENGINE_SR);
     topo_reverb_init(&e->rev, TOPO_REVERB_ROOM);
-    topo_reverb_plate_init(&e->plate);
-    topo_reverb_plate_set_decay(&e->plate, 0.7f);
     e->reverb_on = true;
     topo_echo_init(&e->echo);
     topo_echo_set_length_secs(&e->echo, 0.375f);
@@ -60,9 +58,7 @@ void topo_engine_render(topo_engine_t *e, float *lr, uint32_t frames) {
         int32_t rin = (int32_t)(dry * 8000.0f), rout = 0;
         topo_reverb_process(&e->rev, &rin, &rout, 1, 64, 64, 2580, 0);
         float room = e->reverb_on ? (float)rout / 8000.0f : 0.0f;
-        float pl, pr;
-        topo_reverb_plate_tick(&e->plate, dry * 0.4f, &pl, &pr);
-        if (!e->reverb_on) { pl = 0.0f; pr = 0.0f; }
+        const float pl = 0.0f, pr = 0.0f;   /* no plate in this build (its 72 KB of RAM) */
         float el, er, xl, xr;
         const float hg[4] = {1.0f, 1.0f, 0.5f, 0.5f};
         topo_echo_tick(&e->echo, dry * 0.5f, hg, 0.25f, 0.001f, &el, &er, &xl, &xr);
