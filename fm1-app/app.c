@@ -177,26 +177,19 @@ static void map_tree(int32_t x, int32_t y)
 /* hw: the river's half-width in pixels, 0..3, from the wet send: each line is drawn hw pixels either side of the centre */
 static void map_river(float lvl, int32_t hw)
 {
-    static const int32_t RIVER[8][2] = {{0, 130}, {40, 118}, {80, 126}, {120, 112}, {160, 120}, {200, 100}, {240, 108}, {240, 108}};
-    /* the course is sampled at four points per segment and bends across its line, as a stream does, so it reads
-     * as a meandering river rather than straight strokes */
-    int32_t px[25], py[25];
-    uint32_t i, s, n = 0, k;
+    /* the Humber River, traced from the Corner Brook map (Steady Brook and Harrison on the way), in screen
+     * pixels already: it runs left to right across the terrain, and sways a pixel or two with the sound */
+    /* routed south of the mountain (its outer rings reach about y 126), so the river runs in the valley below it */
+    static const int32_t RIVER[12][2] = {{0, 82}, {16, 92}, {28, 104}, {40, 118}, {60, 127}, {90, 130}, {120, 130},
+                                         {150, 128}, {175, 120}, {200, 106}, {220, 94}, {239, 86}};
+    int32_t px[12], py[12];
+    uint32_t n = 0, k;
     int32_t dy;
-    for (i = 0; i < 6; i++) {
-        for (s = 0; s < 4; s++) {
-            float t = (float)s / 4.0f;
-            float xf = (float)RIVER[i][0] + ((float)RIVER[i + 1][0] - (float)RIVER[i][0]) * t;
-            float yb = (float)RIVER[i][1] + ((float)RIVER[i + 1][1] - (float)RIVER[i][1]) * t;
-            float bend = 3.0f * fm_sinf(xf * 0.13f + 1.0f) + 1.5f * fm_sinf(xf * 0.37f);
-            px[n] = tx_((int32_t)xf);
-            py[n] = ty_(yb + bend + lvl * 4.0f * fm_sinf(xf * 0.1f));
-            n++;
-        }
+    for (k = 0; k < 12; k++) {
+        px[n] = RIVER[k][0];
+        py[n] = RIVER[k][1] + (int32_t)(lvl * 2.0f * fm_sinf((float)RIVER[k][0] * 0.1f) + 0.5f);
+        n++;
     }
-    px[n] = tx_(RIVER[6][0]);
-    py[n] = ty_((float)RIVER[6][1] + lvl * 4.0f * fm_sinf((float)RIVER[6][0] * 0.1f));
-    n++;
     for (k = 0; k + 1 < n; k++) {
         for (dy = -hw; dy <= hw; dy++) {
             if (py[k] + dy >= 24 && py[k] + dy <= 140 && py[k + 1] + dy >= 24 && py[k + 1] + dy <= 140)
