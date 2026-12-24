@@ -21,9 +21,28 @@ static uint32_t topo_app_rng(void) {                  /* PROB rolls: xorshift, s
 
 int template_ble_off(void) { return 1; }
 
+/* the saved settings: the octave and the room reverb, kept in the store (OBJ_SETTINGS) across power cycles */
+#define SET_MAGIC 0x4A4D5242u          /* 'BRMJ' */
+#define SET_VERSION 1u
+typedef struct { uint32_t magic, version; int32_t octave; uint32_t reverb_on; } app_settings_t;
+static app_settings_t set_last;        /* what the store holds (or was given at boot) */
+static uint32_t set_quiet;             /* frames since the last change: save after about 2 s still */
+
+static void settings_now(app_settings_t *s)
+{
+    s->magic = SET_MAGIC; s->version = SET_VERSION;
+    s->octave = topo_fm1_octave; s->reverb_on = engine.reverb_on ? 1u : 0u;
+}
+
 void app_init(void) {
+    app_settings_t s;
     topo_engine_init(&engine, topo_app_rng);
     topo_fm1_controls_init(&ctl);
+    if (plat_store_load(OBJ_SETTINGS, &s, sizeof s) == (int)sizeof s && s.magic == SET_MAGIC && s.version == SET_VERSION) {
+        if (s.octave >= -2 && s.octave <= 2) topo_fm1_octave = (int8_t)s.octave;
+        engine.reverb_on = s.reverb_on ? true : false;
+    }
+    settings_now(&set_last);
 }
 
 /* digits of v into d (no terminator); returns how many: the device has no stdio */
@@ -58,6 +77,19 @@ static void paint_screen(void);
 void app_ui_init(void) { paint_screen(); }
 
 void app_frame(void) {
+    /* save the settings once they have been still for about 2 s (a flash write silences the sound: never mid-change) */
+    {
+        app_settings_t now;
+        settings_now(&now);
+        if (now.octave != set_last.octave || now.reverb_on != set_last.reverb_on) {
+            if (++set_quiet > 120u && plat_store_save(OBJ_SETTINGS, &now, sizeof now) == 0) {
+                set_last = now;
+                set_quiet = 0;
+            }
+        } else {
+            set_quiet = 0;
+        }
+    }
     static uint32_t last_draw;
     int32_t enc[TOPO_FM1_ENC_COUNT];
     uint32_t raw = (uint32_t)plat_buttons(), mx = 0;
