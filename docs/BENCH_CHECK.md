@@ -3,14 +3,15 @@
 Do not flash until Adam says so. Everything here is a check to run on the unit, not a result.
 
 ## Before flashing
-- [x] Packaging builds with the pinned JieLi toolchain and the SDK V1.2.1 (bench build only, no install entry). Last build: RAM .data+.bss 74064 of 98304 B; flash image 103592 B of 581564 B.
+- [x] Packaging builds with the pinned JieLi toolchain and the SDK V1.2.1 (bench build only, no install entry). Last build (commit 282e285): RAM .data+.bss 74064 of 98304 B; flash image 104440 B of 581564 B.
 - [x] Host tests pass: `FASTMATH_DIR=<fm1-base>/include sh topo-standalone/tests/run_host_tests.sh` (15 passed).
 - [x] Host build passes: `python3 <fm1-base>/tools/build.py fm1-app --host`.
 
 ## Screen
 - [ ] Header reads BRIAN JAMES; HOLD ON / HOLD OFF changes with ARP.
-- [ ] Mountain morphs when sound plays; rest state is a calm shape, not a flicker.
-- [ ] River draws in both bands (0-144 and 144-240) without a seam. Its width grows with the average wet send (0 to 3 px either side).
+- [ ] Mountain: five contour rings sharing one irregular outline with a lobe trailing to the lower-left. The rings must nest without crossing. Mountain morphs when sound plays; rest state is a calm shape, not a flicker.
+- [ ] River draws in both bands (0-144 and 144-240) without a seam. Its course is traced from the Humber map and runs south of the mountain. Its width grows with the average wet send (0 to 3 px either side).
+- [ ] Bank ridges along the river: mixed sizes, some larger; none sit inside the mountain.
 - [ ] Trees: each garden part owns two trees. One shows at half density, two at full, none when muted. Check each part's trees against its density.
 - [ ] Garden rows: the cursor part has a '>' at the left. A muted part says MUTED in place of its notes. For GLITCH and STRINGS (no rows of their own) the footer shows "> GLITCH" or "> STRINGS", with MUTED when muted. The footer text may collide with the footer's first line at this font width: check.
 - [ ] Timer and VOICES cells update.
