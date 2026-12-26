@@ -18,13 +18,17 @@ int main(void) {
     topo_engine_init(&engine, rng);
     topo_fm1_controls_init(&c);
     topo_fm1_octave = 0;
+    CHECK(c.knob[0] == engine.drone.detune && c.knob[1] == engine.drone.warb && c.knob[2] == engine.drone.flt &&
+          c.knob[3] == engine.drone.chor && c.feedback == engine.echo.fb, "the knobs start where the sound is");
 
     /* SELECT toggles the reverb model on each detent */
     none(enc); enc[TOPO_FM1_ENC_SELECT] = 1;
     topo_fm1_controls_update(&engine, &c, enc, 0);
     CHECK(c.model == TOPO_REVERB_SPRING, "SELECT: first detent gives SPRING");
     topo_fm1_controls_update(&engine, &c, enc, 0);
-    CHECK(c.model == TOPO_REVERB_ROOM, "SELECT: second detent gives ROOM");
+    CHECK(c.model == TOPO_REVERB_PLATE, "SELECT: second detent gives PLATE");
+    topo_fm1_controls_update(&engine, &c, enc, 0);
+    CHECK(c.model == TOPO_REVERB_ROOM && engine.rev.model == TOPO_REVERB_ROOM, "SELECT: third detent gives ROOM");
 
     /* ALGORITHM steps feedback by 0.02 and clamps at 0.9 */
     none(enc); enc[TOPO_FM1_ENC_ALGO] = 1;
@@ -38,16 +42,19 @@ int main(void) {
     topo_fm1_controls_update(&engine, &c, enc, 0);
     CHECK(c.feedback >= 0.0f && c.feedback < 0.01f, "ALGORITHM: clamps at 0");
 
-    /* PRESETS steps the echo head and clamps 0..1 */
+    /* PRESETS steps the drone engine and clamps to the last of the 11 */
     none(enc); enc[TOPO_FM1_ENC_PRESET] = 1000;
     topo_fm1_controls_update(&engine, &c, enc, 0);
-    CHECK(fabsf(c.head - 1.0f) < 1e-6f, "PRESETS: clamps at 1");
+    CHECK((int)engine.drone.engine == (int)TOPO_DRONE_COUNT - 1, "PRESETS: clamps at the last engine");
+    none(enc); enc[TOPO_FM1_ENC_PRESET] = -1000;
+    topo_fm1_controls_update(&engine, &c, enc, 0);
+    CHECK(engine.drone.engine == TOPO_DRONE_PD_HYBRID, "PRESETS: clamps at the first engine");
 
     /* KNOB 1-4: each knob moves by 1/64 and clamps 0..1 */
     none(enc); enc[TOPO_FM1_ENC_K3] = 64;
     topo_fm1_controls_update(&engine, &c, enc, 0);
     CHECK(fabsf(c.knob[2] - 1.0f) < 1e-6f, "K3: 64 detents reach 1");
-    CHECK(fabsf(c.knob[0] - 0.5f) < 1e-6f, "K1 untouched by K3");
+    CHECK(fabsf(c.knob[0] - engine.drone.detune) < 1e-6f, "K1 untouched by K3");
 
     /* OCT-/OCT+ are edges, limited to -2..+2 */
     none(enc);
@@ -76,13 +83,51 @@ int main(void) {
     topo_fm1_controls_update(&engine, &c, enc, 0);
     CHECK(engine.reverb_on, "FX: second tap turns reverb back on");
 
-    /* PLAY toggles the garden on a press */
-    CHECK(!engine.sched.transport_running, "PLAY: garden starts stopped");
-    topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_PLAY);
-    CHECK(engine.sched.transport_running, "PLAY: press starts the garden");
+    /* the FX page edits the lead, the tape and the dust, leaves the pad and the echo alone, and keeps the reverb */
+    {
+        float k0 = c.knob[0], fb = c.feedback, cut = engine.lead.param[TOPO_LEAD_CUTOFF], tape = engine.tape.amount_t;
+        topo_drone_engine_t pad = engine.drone.engine;
+        uint32_t model = c.model;
+        none(enc);
+        topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_FX);
+        for (int i = 0; i < TOPO_FM1_ENC_COUNT; i++) enc[i] = 1;
+        topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_FX);
+        none(enc);
+        topo_fm1_controls_update(&engine, &c, enc, 0);
+        CHECK(engine.lead.shape == TOPO_LEAD_SAW && engine.lead.param[TOPO_LEAD_CUTOFF] > cut, "FX page: lead");
+        CHECK(engine.tape.amount_t > tape && engine.tape.dust_t > 0.0f, "FX page: tape and dust");
+        CHECK(c.knob[0] == k0 && c.feedback == fb && engine.drone.engine == pad && c.model == model, "FX page: pad untouched");
+        CHECK(engine.reverb_on, "FX page: a turn keeps the reverb");
+        enc[TOPO_FM1_ENC_SELECT] = -2;
+        topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_FX);
+        CHECK(engine.lead.shape == TOPO_LEAD_PLUCK, "FX page: the lead sound wraps backwards");
+    }
+
+    /* holding FX just to look leaves the reverb alone */
+    {
+        bool was = engine.reverb_on;
+        none(enc);
+        topo_fm1_controls_update(&engine, &c, enc, 0);
+        topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_FX);
+        engine.ms += 1000u;
+        topo_fm1_controls_update(&engine, &c, enc, 0);
+        CHECK(engine.reverb_on == was, "FX: a long hold does not switch the reverb");
+    }
+
+    /* the LFO page, the slots and HOME */
+    none(enc);
+    enc[TOPO_FM1_ENC_K4] = 8; enc[TOPO_FM1_ENC_PRESET] = 1;
+    topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_LFO);
+    CHECK(fabsf(engine.balance - 0.625f) < 1e-4f && fabsf(engine.loop.wear - 0.37f) < 1e-4f, "LFO page: balance and wear");
+    none(enc);
     topo_fm1_controls_update(&engine, &c, enc, 0);
-    topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_PLAY);
-    CHECK(!engine.sched.transport_running, "PLAY: second press stops the garden");
+    CHECK(c.load == -1 && c.save == -1, "no sound asked for yet");
+    topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_EDIT);
+    CHECK(c.load == 2 && c.save == -1, "EDIT: loads the third sound");
+    c.load = -1;
+    topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_SAVE);
+    topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_SAVE | 1u << TOPO_FM1_BTN_GLO);
+    CHECK(c.load == -1 && c.save == 3, "SAVE and GLO: keeps the fourth sound");
 
     if (fails) { printf("%d FAILED\n", fails); return 1; }
     printf("controls: all checks passed\n");

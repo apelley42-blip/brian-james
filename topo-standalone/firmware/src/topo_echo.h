@@ -9,7 +9,7 @@
 
 #include <stdint.h>
 
-#define TOPO_TAPE_N 13781           /* 1.25 s at 11.025 kHz (was 62000, 5.6 s: 124 KB of RAM; sized to fit the FM-1 RAM) */
+#define TOPO_TAPE_N 62000           /* 5.6 s at 11.025 kHz: 124 KB, in the FM-1's pool RAM (app.c) */
 #define TOPO_TAPE_SR 11025.0f
 #define TOPO_PLEX_N 7100            /* 160 ms at 44.1 kHz */
 #define TOPO_PLEX_TAP 2700          /* the right's tap: ~100 ms */

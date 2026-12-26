@@ -3,8 +3,11 @@
 
 void topo_keys_init(topo_keys_t *k) {
     k->count = 0u;
-    k->synced_count = 0u;
+    for (uint8_t v = 0; v < TOPO_DRONE_VOICES; ++v)
+        k->voice_note[v] = 0u;
     k->hold_latched = false;
+    k->lead_note = 0u;
+    k->lead_gate = false;
 }
 
 bool topo_keys_press(topo_keys_t *k, uint8_t midi) {
@@ -54,18 +57,29 @@ uint8_t topo_keys_chord(const topo_keys_t *k, uint8_t out[TOPO_KEYS_MAX_CHORD]) 
 }
 
 void topo_keys_sync_drone(topo_keys_t *k, topo_drone_t *d) {
-    uint8_t chord[TOPO_KEYS_MAX_CHORD];
-    uint8_t n = topo_keys_chord(k, chord);
-    /* slot i plays the i-th note of the chord; a slot whose note changed is retriggered */
-    for (uint8_t i = 0; i < TOPO_KEYS_MAX_CHORD; ++i) {
-        bool was = i < k->synced_count;
-        bool now = i < n;
-        if (was && (!now || k->synced[i] != chord[i]))
-            topo_drone_voice_event(d, i, k->synced[i], 0, false);
-        if (now && (!was || k->synced[i] != chord[i]))
-            topo_drone_voice_event(d, i, chord[i], 0, true);
+    /* a note keeps its voice for as long as it is held */
+    for (uint8_t v = 0; v < TOPO_DRONE_VOICES; ++v) {
+        bool want = false;
+        for (uint8_t i = 0; i < k->count; ++i)
+            want = want || k->held[i] == k->voice_note[v];
+        if (k->voice_note[v] && !want) {
+            topo_drone_voice_event(d, v, k->voice_note[v], 0, false);
+            k->voice_note[v] = 0u;
+        }
     }
-    for (uint8_t i = 0; i < n; ++i)
-        k->synced[i] = chord[i];
-    k->synced_count = n;
+    /* a new note takes the free voice that has faded the furthest, so a chord let go rings on under the next one */
+    for (uint8_t i = 0; i < k->count; ++i) {
+        uint8_t note = k->held[i], best = TOPO_DRONE_VOICES;
+        bool has = false;
+        for (uint8_t v = 0; v < TOPO_DRONE_VOICES; ++v) {
+            if (k->voice_note[v] == note)
+                has = true;
+            if (!k->voice_note[v] && (best == TOPO_DRONE_VOICES || d->v[v].env < d->v[best].env))
+                best = v;
+        }
+        if (has || best == TOPO_DRONE_VOICES)
+            continue;
+        k->voice_note[best] = note;
+        topo_drone_voice_event(d, best, note, 0, true);
+    }
 }

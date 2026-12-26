@@ -7,8 +7,6 @@
 #define TWO_PI 6.2831853f
 #define MAX_DETUNE_CENTS 35.0f
 #define FIXED_TIMB 0.24f
-#define ATTACK_S 0.25f
-#define RELEASE_S 0.6f
 
 /* 8 voices: the drift multipliers and spread (-1 .. 1) of the four in drone_dsp.c, and four more to match. */
 static const float DRIFT_MULT[TOPO_DRONE_VOICES] = {0.37f, 0.23f, 0.19f, 0.13f, 0.31f, 0.27f, 0.17f, 0.11f};
@@ -37,6 +35,8 @@ void topo_drone_init(topo_drone_t *d, float sample_rate, float bpm) {
     d->warb = 0.72f;
     d->flt = 0.38f;
     d->chor = 0.60f;
+    d->cut_mul = 1.0f;
+    topo_drone_set_env(d, 0.55f, 0.61f);
     d->rng = 0x1984BEEFu;
     for (uint32_t v = 0; v < TOPO_DRONE_VOICES; ++v)
         d->v[v].drift_phase = (float)v * 0.23f;
@@ -45,6 +45,13 @@ void topo_drone_init(topo_drone_t *d, float sample_rate, float bpm) {
 void topo_drone_set_engine(topo_drone_t *d, topo_drone_engine_t e) {
     if ((int)e >= 0 && e < TOPO_DRONE_COUNT)
         d->engine = e;
+}
+
+void topo_drone_set_env(topo_drone_t *d, float attack, float release) {
+    d->att = clampf(attack, 0.0f, 1.0f);
+    d->rel = clampf(release, 0.0f, 1.0f);
+    d->att_k = 1.0f / (0.02f * fm_exp2f(6.64f * d->att) * d->sample_rate);
+    d->rel_k = 1.0f / (0.05f * fm_exp2f(5.9f * d->rel) * d->sample_rate);
 }
 
 void topo_drone_set_knobs(topo_drone_t *d, float detune, float warb, float flt, float chor) {
@@ -60,6 +67,7 @@ void topo_drone_voice_event(void *ctx, uint8_t slot, uint8_t midi_note, int16_t 
         return;
     topo_drone_voice_t *v = &d->v[slot];
     v->on = on;
+    d->step = 0u;                               /* the new note's pitch, now */
     if (on) {
         v->freq = 440.0f * fm_powf(2.0f, ((float)midi_note - 69.0f) / 12.0f) * fm_powf(2.0f, (float)detune_cents / 1200.0f);
         if (v->env < 1e-4f)
@@ -67,46 +75,72 @@ void topo_drone_voice_event(void *ctx, uint8_t slot, uint8_t midi_note, int16_t 
     }
 }
 
-void topo_drone_sample(topo_drone_t *d, float *out_l, float *out_r) {
-    const float sr = d->sample_rate, inv_sr = 1.0f / sr;
+/* the slow movements: the shared tape (brownian sag, wow at half a bar, flutter at three per beat), then each voice's
+ * drift, pitch and filter. Every TOPO_DRONE_STEP samples: nothing here moves faster than about 4 Hz. */
+static void slow(topo_drone_t *d) {
+    const float inv_sr = 1.0f / d->sample_rate, dt = (float)TOPO_DRONE_STEP * inv_sr;
     const float bps = d->bpm / 60.0f, bar_hz = bps / 4.0f;
 
-    /* the shared tape: brownian sag, wow at half a bar, flutter at three per beat */
-    float r_brown = rand_bipolar(&d->rng);
-    d->brown_walk = clampf((d->brown_walk + r_brown * 0.00035f * d->warb) * 0.99992f, -1.0f, 1.0f);
+    /* the walk's step and pull are scaled so it wanders as it did when it was worked out every sample */
+    d->brown_walk = clampf((d->brown_walk + rand_bipolar(&d->rng) * 0.0014f * d->warb) * 0.99872f, -1.0f, 1.0f);
     float wow_hz = fm_maxf(0.15f, bar_hz * 0.5f * (1.0f + 0.06f * d->brown_walk));
     float flt_hz = fm_maxf(1.0f, bps * 3.0f * (1.0f + 0.08f * d->brown_walk));
-    d->wow_phase = wrap(d->wow_phase + wow_hz * inv_sr);
-    d->flt_phase = wrap(d->flt_phase + flt_hz * inv_sr);
+    d->wow_phase = wrap(d->wow_phase + wow_hz * dt);
+    d->flt_phase = wrap(d->flt_phase + flt_hz * dt);
     float wow = fsin(d->wow_phase);
     float flutter = fsin(d->flt_phase) * (0.55f + 0.25f * d->brown_walk);
     float tape_cents = (wow * 16.0f + flutter * 7.5f + d->brown_walk * 7.0f) * d->warb;
+
+    for (uint32_t i = 0; i < TOPO_DRONE_VOICES; ++i) {
+        topo_drone_voice_t *v = &d->v[i];
+        if (!v->on && v->env <= 0.0f)
+            continue;
+        float rate = fm_maxf(0.015f, bar_hz * DRIFT_MULT[i] * (0.65f + d->chor * 0.7f));
+        v->drift_phase = wrap(v->drift_phase + rate * dt);
+        float dv = v->dv = fsin(v->drift_phase);
+        float cents = tape_cents + dv * 3.5f * d->warb + VOICE_SPREAD[i] * d->detune * MAX_DETUNE_CENTS;
+        v->inc = v->freq * topo_cents_ratio(cents) * inv_sr;
+        v->boost = 0.5f + 0.5f * dv;
+        /* a 24 dB/oct low-pass: four one-pole stages, all at this rate */
+        float cut_hz = 190.0f + (d->engine == TOPO_DRONE_PROPHET_BRASS ? v->boost * 480.0f : 0.0f) +
+                       d->flt * 1150.0f * (1.0f + dv * 0.3f);
+        v->alpha = clampf(TWO_PI * cut_hz * d->cut_mul * inv_sr, 0.005f, 0.85f);
+    }
+}
+
+void topo_drone_sample(topo_drone_t *d, float *out_l, float *out_r) {
+    /* where each voice sits: 0.65 of the way from left to right across the eight */
+    static const float PAN_L[TOPO_DRONE_VOICES] = {1.0f, 0.9071429f, 0.8142857f, 0.7214286f, 0.6285714f, 0.5357143f, 0.4428571f, 0.35f};
+    static const float PAN_R[TOPO_DRONE_VOICES] = {0.35f, 0.4428571f, 0.5357143f, 0.6285714f, 0.7214286f, 0.8142857f, 0.9071429f, 1.0f};
+    const float att = d->att_k, rel = d->rel_k;
+
+    if (d->step == 0u) {
+        d->step = TOPO_DRONE_STEP;
+        slow(d);
+    }
+    d->step--;
 
     float mix_l = 0.0f, mix_r = 0.0f;
     for (uint32_t i = 0; i < TOPO_DRONE_VOICES; ++i) {
         topo_drone_voice_t *v = &d->v[i];
         /* the envelope: a quick attack, a slow release */
-        float target = v->on ? 1.0f : 0.0f;
-        v->env += (target - v->env) * (v->on ? 1.0f / (ATTACK_S * sr) : 1.0f / (RELEASE_S * sr));
+        v->env += v->on ? (1.0f - v->env) * att : -v->env * rel;
         if (!v->on && v->env < 1e-4f) {
             v->env = 0.0f;
             continue;
         }
-        float rate = fm_maxf(0.015f, bar_hz * DRIFT_MULT[i] * (0.65f + d->chor * 0.7f));
-        v->drift_phase = wrap(v->drift_phase + rate * inv_sr);
-        float dv = fsin(v->drift_phase);
-        float det_cents = VOICE_SPREAD[i] * d->detune * MAX_DETUNE_CENTS;
-        float cents = tape_cents + dv * 3.5f * d->warb + det_cents;
-        float freq = v->freq * topo_cents_ratio(cents);
-
-        v->osc_phase = wrap(v->osc_phase + freq * inv_sr);
-        v->sub_phase = wrap(v->sub_phase + freq * 0.5f * inv_sr);
-        v->detune_phase = wrap(v->detune_phase + freq * 1.0065f * inv_sr);
+        const float dv = v->dv, inc = v->inc;
+        v->osc_phase += inc;
+        if (v->osc_phase >= 1.0f) v->osc_phase -= 1.0f;
+        v->sub_phase += inc * 0.5f;
+        if (v->sub_phase >= 1.0f) v->sub_phase -= 1.0f;
+        v->detune_phase += inc * 1.0065f;
+        if (v->detune_phase >= 1.0f) v->detune_phase -= 1.0f;
         float p = v->osc_phase, p2 = v->detune_phase;
         float sub_sq = (v->sub_phase < 0.5f) ? 0.14f : -0.14f;
         float saw = (p * 2.0f - 1.0f) * 0.35f;
 
-        float x = 0.0f, cut_boost = 0.0f;
+        float x = 0.0f;
         switch (d->engine) {
             case TOPO_DRONE_TAPE_ORGAN: {
                 float h1 = fsin(p), h2 = fsin(p * 2.0f) * 0.32f, h3 = fsin(p * 3.0f) * 0.12f;
@@ -117,7 +151,7 @@ void topo_drone_sample(topo_drone_t *d, float *out_l, float *out_r) {
                 x = tri(p) * 0.75f + fsin(v->sub_phase) * 0.35f;
                 break;
             case TOPO_DRONE_FM_GLASS: {
-                v->mod_phase = wrap(v->mod_phase + freq * 2.0f * inv_sr);
+                v->mod_phase = wrap(v->mod_phase + inc * 2.0f);
                 float idx = (0.4f + 0.9f * (0.5f + 0.5f * dv) * d->chor) / TWO_PI;
                 x = fsin(p + idx * fsin(v->mod_phase)) * 0.75f;
                 break;
@@ -138,9 +172,7 @@ void topo_drone_sample(topo_drone_t *d, float *out_l, float *out_r) {
                 float saw2 = (p2 * 2.0f - 1.0f) * 0.42f;
                 float width = clampf(0.18f + 0.14f * dv, 0.06f, 0.45f);
                 float pulse = (p < width) ? 0.38f : -0.38f;
-                float bloom = 0.5f + 0.5f * dv;
-                x = (saw * 1.1f + saw2 + pulse * (0.5f + 0.5f * bloom)) * 0.55f;
-                cut_boost = bloom * 480.0f;
+                x = (saw * 1.1f + saw2 + pulse * (0.5f + 0.5f * v->boost)) * 0.55f;
                 break;
             }
             case TOPO_DRONE_OB_PAD: {
@@ -174,21 +206,18 @@ void topo_drone_sample(topo_drone_t *d, float *out_l, float *out_r) {
             }
         }
 
-        /* a 24 dB/oct low-pass: four one-pole stages */
-        float cut_hz = 190.0f + cut_boost + d->flt * 1150.0f * (1.0f + dv * 0.3f);
-        float alpha = clampf(TWO_PI * cut_hz * inv_sr, 0.005f, 0.85f);
+        const float alpha = v->alpha;
         for (int k = 0; k < 4; ++k) {
             v->lp[k] += alpha * (x - v->lp[k]);
             x = v->lp[k];
         }
 
         x *= v->env;
-        float pan = (float)i / (float)(TOPO_DRONE_VOICES - 1);
-        mix_l += x * (1.0f - pan * 0.65f);
-        mix_r += x * (0.35f + pan * 0.65f);
+        mix_l += x * PAN_L[i];
+        mix_r += x * PAN_R[i];
     }
 
-    float hiss = rand_bipolar(&d->rng) * 0.0035f * d->warb;
-    *out_l = soft_clip(mix_l * 0.28f) + hiss;
-    *out_r = soft_clip(mix_r * 0.28f) + hiss;
+    /* Topo's own tape hiss, which followed WARBLE, is left out: topo_tape.c has hiss on its own level */
+    *out_l = soft_clip(mix_l * 0.28f);
+    *out_r = soft_clip(mix_r * 0.28f);
 }

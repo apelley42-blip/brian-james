@@ -8,9 +8,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "topo_voice_driver.h"
-
-#define TOPO_DRONE_VOICES TOPO_VOICE_SLOTS
+#define TOPO_DRONE_VOICES 8u     /* the drone's own voices, one per chord slot (up to five notes sound) */
 
 typedef enum {
     TOPO_DRONE_PD_HYBRID = 0, TOPO_DRONE_TAPE_ORGAN, TOPO_DRONE_SOFT_TRI, TOPO_DRONE_FM_GLASS,
@@ -25,7 +23,10 @@ typedef struct {
     float osc_phase, detune_phase, sub_phase, mod_phase, drift_phase;
     float lp[4];
     float bp1, bp2;
+    float dv, inc, alpha, boost;   /* worked out every TOPO_DRONE_STEP samples: drift, pitch, filter, bloom */
 } topo_drone_voice_t;
+
+#define TOPO_DRONE_STEP 16u        /* the slow movements run at 2,756 Hz, the sound itself at 44.1 kHz */
 
 typedef struct {
     float sample_rate;
@@ -33,12 +34,17 @@ typedef struct {
     topo_drone_engine_t engine;
     float detune, warb, flt, chor;      /* knobs, 0..1 */
     topo_drone_voice_t v[TOPO_DRONE_VOICES];
+    float att, rel;                     /* 0..1: 0.02 to 2 s, and 0.05 to 3 s (to two thirds of the way) */
+    float att_k, rel_k;                 /* the same as per-sample rates */
+    float cut_mul;                      /* the filter sweep, as a factor on the cutoff (1 = none) */
     float wow_phase, flt_phase, brown_walk;
     uint32_t rng;
+    uint32_t step;                      /* samples until the slow movements are next worked out */
 } topo_drone_t;
 
 void topo_drone_init(topo_drone_t *d, float sample_rate, float bpm);
 void topo_drone_set_engine(topo_drone_t *d, topo_drone_engine_t e);
+void topo_drone_set_env(topo_drone_t *d, float attack, float release);   /* 0..1 each */
 void topo_drone_set_knobs(topo_drone_t *d, float detune, float warb, float flt, float chor);
 /* The driver's voice callback: pass the drone as ctx. */
 void topo_drone_voice_event(void *ctx, uint8_t slot, uint8_t midi_note, int16_t detune_cents, bool on);

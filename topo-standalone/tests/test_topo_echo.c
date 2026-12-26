@@ -38,7 +38,7 @@ int main(void) {
     /* 3. The tape is 13781 samples (1.25 s at 11.025 kHz; shortened to fit the FM-1 RAM). */
     printf("tape: %u samples int16 (%u bytes), echoplex: %u bytes\n",
            (unsigned)TOPO_TAPE_N, (unsigned)(TOPO_TAPE_N * 2), (unsigned)(TOPO_PLEX_N * 2));
-    assert(TOPO_TAPE_N == 13781);
+    assert(TOPO_TAPE_N == 62000);
 
     printf("test_topo_echo: PASS\n");
     return 0;

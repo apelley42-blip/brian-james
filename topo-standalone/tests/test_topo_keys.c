@@ -1,5 +1,4 @@
 #include "topo_keys.h"
-#include "topo_standalone_core.h"
 #include <assert.h>
 #include <stdio.h>
 
@@ -36,36 +35,20 @@ int main(void) {
     for (int i = 0; i < 5; ++i) assert(d.v[i].on);
     assert(!d.v[5].on);
     assert(d.v[0].freq > 170.0f && d.v[0].freq < 175.0f);   /* F3 */
-    /* releasing E4 stops that slot's note and the slots after it move up */
+    /* releasing E4 stops only its own voice */
     topo_keys_release(&c, 64);
     topo_keys_sync_drone(&c, &d);
-    assert(d.v[0].on && d.v[1].on && d.v[2].on && d.v[3].on && !d.v[4].on);
-    assert(d.v[3].freq > 390.0f && d.v[3].freq < 400.0f);   /* G4 now in slot 3 */
-    /* nothing changed: no retrigger, the voices keep sounding */
-    topo_keys_sync_drone(&c, &d);
-    assert(d.v[0].on && d.v[1].on && d.v[2].on && d.v[3].on);
-    /* all keys up: the drone stops */
+    assert(d.v[0].on && d.v[1].on && d.v[2].on && !d.v[3].on && d.v[4].on);
+    /* a new chord takes other voices, so the old one fades out under it */
+    for (int i = 0; i < 8; ++i) if (d.v[i].on) d.v[i].env = 1.0f;
     topo_keys_release(&c, 53); topo_keys_release(&c, 57); topo_keys_release(&c, 60); topo_keys_release(&c, 67);
+    topo_keys_press(&c, 55); topo_keys_press(&c, 59); topo_keys_press(&c, 62);
+    topo_keys_sync_drone(&c, &d);
+    assert(!d.v[0].on && !d.v[1].on && !d.v[2].on && !d.v[4].on && d.v[3].on && d.v[5].on && d.v[6].on);
+    assert(d.v[0].env == 1.0f);                             /* still ringing */
+    topo_keys_release(&c, 55); topo_keys_release(&c, 59); topo_keys_release(&c, 62);
     topo_keys_sync_drone(&c, &d);
     for (int i = 0; i < 8; ++i) assert(!d.v[i].on);
-
-    /* the garden starts only after the hold: a key down with KEY HOLD for TOPO_GARDEN_START_MS */
-    topo_scheduler_t s;
-    topo_scheduler_init(&s);
-    topo_scheduler_set_key_state(&s, true, true, 0u);
-    topo_event_t ev[TOPO_MAX_EVENTS];
-    topo_scheduler_tick(&s, TOPO_GARDEN_START_MS - 1u, ev, TOPO_MAX_EVENTS);
-    assert(!s.garden_active);
-    topo_scheduler_tick(&s, TOPO_GARDEN_START_MS, ev, TOPO_MAX_EVENTS);
-    assert(s.garden_active);
-
-    /* letting go before the hold ends cancels it */
-    topo_scheduler_t s2;
-    topo_scheduler_init(&s2);
-    topo_scheduler_set_key_state(&s2, true, true, 0u);
-    topo_scheduler_set_key_state(&s2, false, false, 5000u);
-    topo_scheduler_tick(&s2, TOPO_GARDEN_START_MS + 10u, ev, TOPO_MAX_EVENTS);
-    assert(!s2.garden_active);
 
     printf("test_topo_keys: PASS\n");
     return 0;

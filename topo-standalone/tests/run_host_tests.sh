@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds and runs every host test of the standalone with gcc. Device-only sources are left out:
 # main_fm1.c, topo_fm1_audio.c, topo_fm1_start.c and topo_fm1_timer.c need the FM-1 BSP.
-# test_topo_fast_exp includes topo_voices.c itself, so that test is built without it.
+
 set -u
 cd "$(dirname "$0")/.."
 S=firmware/src
@@ -13,11 +13,7 @@ HOST=$(ls $S/*.c | grep -v -E 'main_fm1|topo_fm1_audio|topo_fm1_start|topo_fm1_t
 pass=0; fail=0
 for t in tests/test_*.c; do
     n=$(basename "$t" .c)
-    if [ "$n" = test_topo_fast_exp ]; then
-        SRCS=$(echo "$HOST" | grep -v topo_voices)
-    else
-        SRCS=$HOST
-    fi
+    SRCS=$HOST
     if ! gcc -std=c11 -O1 -I$S -I"$FM_INC" $SRCS "$t" -lm -o "$OUT/$n" 2>"$OUT/$n.err"; then
         fail=$((fail + 1)); echo "BUILD FAIL $n: $(grep -m1 error "$OUT/$n.err")"; continue
     fi

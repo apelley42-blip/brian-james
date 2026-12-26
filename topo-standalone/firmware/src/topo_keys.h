@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * The standalone's keys: the held notes set the drone's chord, and KEY HOLD (the latch) plus a key down
- * starts the garden after TOPO_GARDEN_START_MS (see topo_standalone_core.h). Host-testable; the FM-1 calls the
+ * The standalone's keys: the held notes set the drone's chord, and KEY HOLD (the latch) keeps them sounding
+ * after release. Host-testable; the FM-1 calls the
  * same functions from its key scan. */
 #ifndef TOPO_KEYS_H
 #define TOPO_KEYS_H
@@ -14,9 +14,11 @@
 typedef struct {
     uint8_t held[TOPO_KEYS_MAX_CHORD];  /* held notes in press order */
     uint8_t count;
-    uint8_t synced[TOPO_KEYS_MAX_CHORD];/* the notes the drone was last told to play */
-    uint8_t synced_count;
+    uint8_t voice_note[TOPO_DRONE_VOICES];  /* the note each of the drone's voices is playing, 0 none */
     bool hold_latched;                  /* KEY HOLD */
+    /* the melody's own key state, apart from the chord: the note, and whether a key is down for it */
+    uint8_t lead_note;
+    bool lead_gate;
 } topo_keys_t;
 
 void topo_keys_init(topo_keys_t *k);
