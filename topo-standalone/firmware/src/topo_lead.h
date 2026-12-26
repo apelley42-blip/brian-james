@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * The melody voice: one note at a time, played by hand from the keys. Four sounds, chosen with SELECT while FX is
+ * The melody voice: one note at a time, played by hand from the keys. Seven sounds, chosen with SELECT while FX is
  * held. Nothing here generates notes. */
 #ifndef TOPO_LEAD_H
 #define TOPO_LEAD_H
@@ -7,7 +7,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-typedef enum { TOPO_LEAD_SINE = 0, TOPO_LEAD_SAW, TOPO_LEAD_SQUARE, TOPO_LEAD_PLUCK, TOPO_LEAD_COUNT } topo_lead_shape_t;
+typedef enum { TOPO_LEAD_SINE = 0, TOPO_LEAD_SAW, TOPO_LEAD_SQUARE, TOPO_LEAD_PLUCK,
+               TOPO_LEAD_BELL, TOPO_LEAD_FLUTE, TOPO_LEAD_VOICE, TOPO_LEAD_COUNT } topo_lead_shape_t;
 
 /* the lead page: K1-K4 with FX held, each 0..1 */
 enum { TOPO_LEAD_CUTOFF, TOPO_LEAD_RESO, TOPO_LEAD_GLIDE, TOPO_LEAD_DECAY, TOPO_LEAD_PARAMS };
@@ -29,6 +30,10 @@ typedef struct {
     float ic1, ic2;  /* the filter state */
     float vib;       /* 0..1: how far the vibrato goes, once a note has been held a moment */
     float vib_t, vib_p;   /* seconds since the note began, and the vibrato's phase */
+    float slop;      /* 0..1: how far each new note may land from its pitch, to 25 cents */
+    float f1[2], f2[2];   /* the voice's two resonances */
+    float breath;    /* the flute's air, softened */
+    uint32_t rng;
     float bend;      /* 1 = in tune: the loop's voice runs a little off */
     bool attack;     /* the envelope is still rising */
     bool gate;       /* key down */

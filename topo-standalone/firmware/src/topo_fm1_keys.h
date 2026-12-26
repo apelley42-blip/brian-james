@@ -16,6 +16,9 @@
 
 /* Brings the keys in line with one scan: notes is fm1_in.notes (bit k = key k held), buttons is fm1_in.buttons.
  * Keys held beyond the chord limit are ignored. Pure, so the host tests can drive it. */
+/* One-finger chords on or off. Going on with two or more notes in the chord, that chord is the shape from now on. */
+void topo_fm1_one_finger(topo_keys_t *k);
+
 void topo_fm1_sync_keys(topo_keys_t *k, uint32_t notes, uint32_t buttons);
 
 #endif

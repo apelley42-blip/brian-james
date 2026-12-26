@@ -11,7 +11,7 @@
 #define LEAD_VIB_RISE_S 0.60f        /* and takes this long to reach its depth: */
 #define LEAD_VIB_DEPTH 0.029f        /* about 50 cents each way at full */
 
-static const char *const LEAD_NAME[TOPO_LEAD_COUNT] = {"SINE", "SAW", "SQUARE", "PLUCK"};
+static const char *const LEAD_NAME[TOPO_LEAD_COUNT] = {"SINE", "SAW", "SQUARE", "PLUCK", "BELL", "FLUTE", "VOICE"};
 
 void topo_lead_init(topo_lead_t *l, float sr) {
     l->sr = sr;
@@ -20,6 +20,10 @@ void topo_lead_init(topo_lead_t *l, float sr) {
     l->env = l->fenv = 0.0f;
     l->ic1 = l->ic2 = 0.0f;
     l->bend = 1.0f;
+    l->slop = 0.0f;
+    l->f1[0] = l->f1[1] = l->f2[0] = l->f2[1] = 0.0f;
+    l->breath = 0.0f;
+    l->rng = 0x2F6E2B1u;
     l->vib = 0.35f;
     l->vib_t = l->vib_p = 0.0f;
     topo_lut_init();
@@ -63,8 +67,13 @@ const char *topo_lead_shape_name(uint32_t shape) {
     return LEAD_NAME[shape % TOPO_LEAD_COUNT];
 }
 
+static float rnd(uint32_t *s) {      /* -1..1 */
+    *s = *s * 1664525u + 1013904223u;
+    return (float)(int32_t)*s * (1.0f / 2147483648.0f);
+}
+
 void topo_lead_note_on(topo_lead_t *l, uint8_t midi) {
-    l->target = 440.0f * fm_exp2f(((float)midi - 69.0f) / 12.0f);
+    l->target = 440.0f * fm_exp2f(((float)midi - 69.0f + 0.25f * l->slop * rnd(&l->rng)) / 12.0f);
     if (!l->gate)
         l->freq = l->target;         /* only overlapping notes glide */
     l->note = midi;
@@ -91,6 +100,16 @@ static float square(float p, float dt) {
     return (p < 0.5f ? 1.0f : -1.0f) + blep(p, dt) - blep(q, dt);
 }
 
+/* one resonance of the voice: a band-pass at hz, unity at its peak */
+static float formant(float s[2], float x, float hz, float inv) {
+    float g = 0.5f * LEAD_TWO_PI * hz * inv, damp = 0.16f;
+    float a1 = 1.0f / (1.0f + g * (g + damp));
+    float v1 = a1 * (s[0] + g * (x - s[1])), v2 = s[1] + g * v1;
+    s[0] = 2.0f * v1 - s[0];
+    s[1] = 2.0f * v2 - s[1];
+    return v1 * damp;
+}
+
 float topo_lead_sample(topo_lead_t *l) {
     const float inv = 1.0f / l->sr;
     if (l->gate && l->attack) {
@@ -98,12 +117,15 @@ float topo_lead_sample(topo_lead_t *l) {
         if (l->env >= 1.0f) { l->env = 1.0f; l->attack = false; }
     } else if (l->shape == TOPO_LEAD_PLUCK) {
         l->env -= l->env * l->decay_k;
+    } else if (l->shape == TOPO_LEAD_BELL) {
+        l->env -= l->env * l->decay_k * (l->gate ? 0.35f : 0.7f);      /* a bell rings longer than a pluck */
     } else if (!l->gate) {
         l->env -= l->rel_k;
     }
     if (l->env < 1e-5f) {
         l->env = 0.0f;
         l->ic1 = l->ic2 = 0.0f;
+        l->f1[0] = l->f1[1] = l->f2[0] = l->f2[1] = 0.0f;
         return 0.0f;
     }
     l->freq += (l->target - l->freq) * l->glide_k;
@@ -116,11 +138,12 @@ float topo_lead_sample(topo_lead_t *l) {
         vib = l->vib * LEAD_VIB_DEPTH * (l->vib_t - LEAD_VIB_WAIT_S) / LEAD_VIB_RISE_S * topo_fsin(l->vib_p);
     }
     const float dt = l->freq * l->bend * (1.0f + vib) * inv;
-    const float ratio2 = l->shape == TOPO_LEAD_SAW ? 0.5f : 1.004f;   /* the sub octave, or about 7 cents up */
+    /* the sub octave, the bell's ringing partner, or about 7 cents up */
+    const float ratio2 = l->shape == TOPO_LEAD_SAW ? 0.5f : l->shape == TOPO_LEAD_BELL ? 3.503f : 1.004f;
     l->phase += dt;
     if (l->phase >= 1.0f) l->phase -= 1.0f;
     l->phase2 += dt * ratio2;
-    if (l->phase2 >= 1.0f) l->phase2 -= 1.0f;
+    if (l->phase2 >= 1.0f) l->phase2 -= (float)(int32_t)l->phase2;
 
     float x;
     switch (l->shape) {
@@ -133,6 +156,22 @@ float topo_lead_sample(topo_lead_t *l) {
     case TOPO_LEAD_PLUCK:
         x = 0.9f * fm_sinf(LEAD_TWO_PI * l->phase);
         break;
+    case TOPO_LEAD_BELL:             /* one sine bending another, less as the note rings on */
+        x = l->phase + (0.05f + 0.30f * l->fenv) * topo_fsin(l->phase2);
+        x = 0.9f * topo_fsin(x - fm_floorf(x));
+        break;
+    case TOPO_LEAD_FLUTE: {          /* nearly a sine, with air: more of it as the note begins */
+        float p3 = l->phase * 3.0f;
+        l->breath += 0.25f * (rnd(&l->rng) - l->breath);
+        x = 0.8f * topo_fsin(l->phase) + 0.10f * topo_fsin(p3 - (float)(int32_t)p3) + (0.10f + 0.35f * l->fenv) * l->breath;
+        break;
+    }
+    case TOPO_LEAD_VOICE: {          /* a buzz through two resonances that open from oo to ah */
+        float o = 1.0f - l->fenv;
+        x = 2.0f * l->phase - 1.0f - blep(l->phase, dt);
+        x = 1.9f * formant(l->f1, x, 330.0f + 370.0f * o, inv) + 1.6f * formant(l->f2, x, 800.0f + 380.0f * o, inv) + 0.05f * x;
+        break;
+    }
     default:
         x = 0.45f * (fm_sinf(LEAD_TWO_PI * l->phase) + fm_sinf(LEAD_TWO_PI * l->phase2));
         break;

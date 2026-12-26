@@ -16,6 +16,9 @@ typedef struct {
     uint8_t count;
     uint8_t voice_note[TOPO_DRONE_VOICES];  /* the note each of the drone's voices is playing, 0 none */
     bool hold_latched;                  /* KEY HOLD */
+    /* one-finger chords: each key plays the whole shape, as semitones above it */
+    bool one_finger;
+    uint8_t shape[TOPO_KEYS_MAX_CHORD - 1u], shape_n;
     /* the melody's own key state, apart from the chord: the note, and whether a key is down for it */
     uint8_t lead_note;
     bool lead_gate;

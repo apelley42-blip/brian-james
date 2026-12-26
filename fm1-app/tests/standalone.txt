@@ -13,12 +13,20 @@ tap OCT-
 wait 30
 expect octave 1
 expect reverb 1
-tap FX
+turn SELECT -1
 wait 30
 expect reverb 0
-tap FX
+turn SELECT 1
 wait 30
 expect reverb 1
+tap FX
+wait 30
+expect freeze 1
+wait 1700
+expect freeze 2
+tap FX
+wait 30
+expect freeze 3
 expect model 0
 turn SELECT 1
 wait 30
@@ -167,3 +175,54 @@ tap ARP
 wait 60
 expect hold 0
 expect chord 0
+# one-finger chords: a taught shape, one key, and off again; a second loop beside the first, and one taken away
+key 0 down 100
+key 3 down 100
+key 7 down 100
+wait 60
+tap SEQ
+wait 60
+expect onekey 1
+key 0 up
+key 3 up
+key 7 up
+wait 60
+expect chord 0
+key 5 down 100
+wait 60
+expect chord 3
+key 5 up
+tap SEQ
+wait 60
+expect onekey 0
+tap ARP
+wait 60
+tap REC
+wait 30
+key 9 down 100
+wait 200
+key 9 up
+wait 100
+tap REC
+wait 60
+expect loops 2
+expect loop 4
+press SEQ
+wait 30
+tap REC
+wait 30
+release SEQ
+wait 60
+expect loops 1
+expect onekey 0
+press HOME
+wait 30
+turn K1 16
+wait 30
+release HOME
+wait 60
+expect crush 25
+tap HOME
+wait 60
+expect sound 4
+expect crush 0

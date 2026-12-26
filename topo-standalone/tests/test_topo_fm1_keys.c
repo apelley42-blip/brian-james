@@ -57,6 +57,24 @@ int main(void) {
     assert(k.hold_latched && k.count == 0 && LEAD(3));
     scan(K(3), ARP); assert(LEAD(3));
     scan(K(3), 0); assert(!k.hold_latched && !k.lead_gate && has(3));   /* off: the key still down becomes the pad's */
+    scan(0, 0); assert(k.count == 0);
+
+    /* one-finger chords: the chord held as it goes on is the shape, and it sounds on */
+    scan(K(0) | K(4) | K(11), 0);
+    topo_fm1_one_finger(&k);
+    assert(k.one_finger && k.shape_n == 2 && k.shape[0] == 4 && k.shape[1] == 11);
+    scan(K(0) | K(4) | K(11), 0); assert(k.count == 3 && has(0) && has(4) && has(11));
+    scan(0, 0); assert(k.count == 0);
+    scan(K(5), 0); assert(k.count == 3 && has(5) && has(9) && has(16));
+    scan(K(5) | K(7), 0); assert(k.count == 3 && has(7) && has(11) && has(18));      /* the last key pressed */
+    scan(K(5), 0); assert(has(5) && has(9) && has(16));                              /* and back */
+    scan(K(5), ARP); scan(0, 0); assert(k.hold_latched && k.count == 3 && has(5));   /* HOLD keeps it, */
+    scan(K(12), 0); assert(LEAD(12) && k.count == 3); scan(0, 0);                    /* the lead plays single notes, */
+    scan(0, ARP); scan(K(2), ARP); scan(K(2), 0); scan(0, 0);
+    assert(k.hold_latched && k.count == 3 && has(2) && has(6) && has(13));           /* ARP and one key changes chord */
+    scan(0, ARP); scan(0, 0); assert(!k.hold_latched && k.count == 0);
+    topo_fm1_one_finger(&k); scan(K(3), 0); assert(!k.one_finger && k.count == 1 && has(3));
+    scan(0, 0);
     printf("test_topo_fm1_keys: PASS\n");
     return 0;
 }

@@ -28,6 +28,12 @@ typedef struct {
     float sweep_rate, sweep_depth, sweep_phase;   /* the pad's slow filter sweep: 0..1 each */
     float echo_time;             /* 0..1: 0.1 to 5.6 s */
     float balance;               /* 0 pad only .. 0.5 .. 1 lead only */
+    float crush;                 /* 0..1: an old sampler on the pad and lead, before the reverb and echo */
+    float crush_p, crush_pad, crush_lead;
+    float sub;                   /* 0..1: a low sine under the chord's lowest note */
+    float sub_f, sub_t, sub_e, sub_p;
+    bool sub_on;
+    float freeze_level;          /* 0..1 */
     float pad_g, lead_g;         /* the balance as gains, gliding */
     topo_tape_t tape;            /* the worn tape over the whole mix, and the hiss and crackle */
     uint32_t ms;                 /* the control clock, in milliseconds */

@@ -3,10 +3,13 @@
  *   KNOB 1-4  drone detune, warble, filter, chorus
  *   ALGORITHM echo feedback
  *   PRESETS   drone engine, 11 modes, one detent each
- *   SELECT    reverb model (ROOM, SPRING, PLATE)
- *   FX        reverb on / off (on release, of a tap: held longer than 0.4 s, or a knob turned, it only shows its page)
+ *   SELECT    reverb: OFF, ROOM, SPRING, PLATE
+ *   OCT-/OCT+ transpose the keys by one octave, -2..+2
+ *   ARP       HOLD (see topo_fm1_keys.c)
+ *   FX        tapped: FREEZE, on and off
+ *   SEQ       tapped: one-finger chords, on and off; a chord held as it goes on is the shape
  *   With FX held:
- *   SELECT    lead sound: SINE, SAW, SQUARE, PLUCK
+ *   SELECT    lead sound (topo_lead.h)
  *   KNOB 1-4  lead cutoff, resonance, glide, decay
  *   ALGORITHM tape amount (the whole mix)
  *   PRESETS   dust: hiss and crackle
@@ -18,8 +21,10 @@
  *   With SEQ held:
  *   KNOB 1-4  pad attack and release, lead attack and release
  *   SEL ENV EDIT GLO   four sounds: a tap brings one back, SAVE held and a tap keeps the present one there
- *   HOME      the start sound
- *   REC PLAY  the lead loop (topo_loop.h)
+ *   HOME      tapped: the start sound
+ *   With HOME held:
+ *   KNOB 1-4  crush, sub, tuning, the frozen wash's level
+ *   REC PLAY  the lead loops (topo_loop.h); LFO held: reverse, half speed; SEQ held: REC removes the newest
  *   OCT-/OCT+ transpose the keys by one octave, -2..+2
  *   KEY HOLD  on ARP (see topo_fm1_keys.h)
  * MASTER is not an encoder in Topo's panel map, so it is left to the analogue path. */
@@ -56,8 +61,8 @@ typedef struct {
     uint32_t prev_buttons;  /* last scan, for the button edges */
     int8_t load, save;      /* a sound asked for (0..3 a slot, 4 the start sound) or a slot to keep it in; -1 none.
                              * The app does it and sets it back to -1 */
-    uint32_t fx_ms;         /* when FX went down */
-    bool fx_chord;          /* a knob was turned during this hold, so releasing FX leaves the reverb */
+    uint32_t page_ms;       /* when FX, HOME or SEQ went down */
+    bool page_used;         /* something else was touched since, so letting go is not a tap */
 } topo_fm1_controls_t;
 
 /* the octave the keys are transposed by, read by topo_fm1_sync_keys */

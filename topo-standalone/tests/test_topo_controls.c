@@ -28,7 +28,9 @@ int main(void) {
     topo_fm1_controls_update(&engine, &c, enc, 0);
     CHECK(c.model == TOPO_REVERB_PLATE, "SELECT: second detent gives PLATE");
     topo_fm1_controls_update(&engine, &c, enc, 0);
-    CHECK(c.model == TOPO_REVERB_ROOM && engine.rev.model == TOPO_REVERB_ROOM, "SELECT: third detent gives ROOM");
+    CHECK(!engine.reverb_on, "SELECT: third detent gives OFF");
+    topo_fm1_controls_update(&engine, &c, enc, 0);
+    CHECK(engine.reverb_on && c.model == TOPO_REVERB_ROOM && engine.rev.model == TOPO_REVERB_ROOM, "SELECT: then ROOM");
 
     /* ALGORITHM steps feedback by 0.02 and clamps at 0.9 */
     none(enc); enc[TOPO_FM1_ENC_ALGO] = 1;
@@ -71,17 +73,15 @@ int main(void) {
     topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_OCTUP);
     CHECK(topo_fm1_octave == -1, "OCT+: back to -1");
 
-    /* FX toggles the reverb on release, a tap only */
-    CHECK(engine.reverb_on, "FX: reverb starts on");
-    topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_FX);
-    CHECK(engine.reverb_on, "FX: press alone does nothing");
-    topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_FX);
-    CHECK(engine.reverb_on, "FX: holding does nothing");
+    /* FX tapped is FREEZE */
     topo_fm1_controls_update(&engine, &c, enc, 0);
-    CHECK(!engine.reverb_on, "FX: release turns reverb off");
+    topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_FX);
+    CHECK(engine.rev.frz == TOPO_FREEZE_OFF, "FX: press alone does nothing");
+    topo_fm1_controls_update(&engine, &c, enc, 0);
+    CHECK(engine.rev.frz == TOPO_FREEZE_IN, "FX: a tap freezes");
     topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_FX);
     topo_fm1_controls_update(&engine, &c, enc, 0);
-    CHECK(engine.reverb_on, "FX: second tap turns reverb back on");
+    CHECK(engine.rev.frz == TOPO_FREEZE_FADE, "FX: a second tap lets go");
 
     /* the FX page edits the lead, the tape and the dust, leaves the pad and the echo alone, and keeps the reverb */
     {
@@ -97,21 +97,20 @@ int main(void) {
         CHECK(engine.lead.shape == TOPO_LEAD_SAW && engine.lead.param[TOPO_LEAD_CUTOFF] > cut, "FX page: lead");
         CHECK(engine.tape.amount_t > tape && engine.tape.dust_t > 0.0f, "FX page: tape and dust");
         CHECK(c.knob[0] == k0 && c.feedback == fb && engine.drone.engine == pad && c.model == model, "FX page: pad untouched");
-        CHECK(engine.reverb_on, "FX page: a turn keeps the reverb");
+        CHECK(engine.rev.frz == TOPO_FREEZE_FADE, "FX page: a turn is not a tap");
         enc[TOPO_FM1_ENC_SELECT] = -2;
         topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_FX);
-        CHECK(engine.lead.shape == TOPO_LEAD_PLUCK, "FX page: the lead sound wraps backwards");
+        CHECK(engine.lead.shape == TOPO_LEAD_COUNT - 1, "FX page: the lead sound wraps backwards");
     }
 
-    /* holding FX just to look leaves the reverb alone */
+    /* holding FX just to look does nothing */
     {
-        bool was = engine.reverb_on;
         none(enc);
         topo_fm1_controls_update(&engine, &c, enc, 0);
         topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_FX);
         engine.ms += 1000u;
         topo_fm1_controls_update(&engine, &c, enc, 0);
-        CHECK(engine.reverb_on == was, "FX: a long hold does not switch the reverb");
+        CHECK(engine.rev.frz == TOPO_FREEZE_FADE, "FX: a long hold is not a tap");
     }
 
     /* the LFO page, the slots and HOME */
@@ -128,6 +127,33 @@ int main(void) {
     topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_SAVE);
     topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_SAVE | 1u << TOPO_FM1_BTN_GLO);
     CHECK(c.load == -1 && c.save == 3, "SAVE and GLO: keeps the fourth sound");
+
+    /* HOME: a tap asks for the start sound, held it is the tone page */
+    topo_fm1_controls_update(&engine, &c, enc, 0);
+    c.save = -1;
+    topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_HOME);
+    enc[TOPO_FM1_ENC_K1] = 32; enc[TOPO_FM1_ENC_K2] = 16;
+    topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_HOME);
+    none(enc);
+    topo_fm1_controls_update(&engine, &c, enc, 0);
+    CHECK(engine.crush == 0.5f && engine.sub == 0.25f && c.load == -1, "HOME page: crush and sub");
+    topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_HOME);
+    topo_fm1_controls_update(&engine, &c, enc, 0);
+    CHECK(c.load == 4, "HOME: a tap asks for the start sound");
+
+    /* the loop buttons and their held meanings */
+    engine.loop.req_rec = engine.loop.req_play = 0;
+    topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_LFO);
+    topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_LFO | 1u << TOPO_FM1_BTN_REC | 1u << TOPO_FM1_BTN_PLAY);
+    CHECK(engine.loop.reverse && engine.loop.half && !engine.loop.req_rec && !engine.loop.req_play, "LFO: reverse and half speed");
+    topo_fm1_controls_update(&engine, &c, enc, 0);
+    topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_SEQ);
+    topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_SEQ | 1u << TOPO_FM1_BTN_REC);
+    topo_fm1_controls_update(&engine, &c, enc, 0);
+    CHECK(engine.loop.req_undo && !engine.loop.req_rec && !engine.keys.one_finger, "SEQ and REC: the newest loop goes, no tap");
+    topo_fm1_controls_update(&engine, &c, enc, 1u << TOPO_FM1_BTN_SEQ);
+    topo_fm1_controls_update(&engine, &c, enc, 0);
+    CHECK(engine.keys.one_finger, "SEQ: a tap turns one-finger chords on");
 
     if (fails) { printf("%d FAILED\n", fails); return 1; }
     printf("controls: all checks passed\n");

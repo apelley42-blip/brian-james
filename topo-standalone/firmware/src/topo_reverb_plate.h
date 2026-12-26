@@ -28,6 +28,7 @@ typedef struct {
     float buf[TOPO_PLATE_BUFFER_FLOATS];
     topo_plate_line_t dl[TOPO_PLATE_LINES];
     float bw, damp_l, damp_r, decay, decay_t, dd2, lfo_s, lfo_c;
+    float damp_k;                    /* the tank's damping: 0.45, or 1 for none (a held wash) */
 } topo_reverb_plate_t;
 
 void topo_reverb_plate_init(topo_reverb_plate_t *p);

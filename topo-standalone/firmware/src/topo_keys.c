@@ -6,6 +6,9 @@ void topo_keys_init(topo_keys_t *k) {
     for (uint8_t v = 0; v < TOPO_DRONE_VOICES; ++v)
         k->voice_note[v] = 0u;
     k->hold_latched = false;
+    k->one_finger = false;
+    k->shape[0] = 3u; k->shape[1] = 7u; k->shape[2] = 10u; k->shape[3] = 14u;   /* a minor seventh, until one is taught */
+    k->shape_n = 3u;
     k->lead_note = 0u;
     k->lead_gate = false;
 }

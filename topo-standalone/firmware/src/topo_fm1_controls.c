@@ -21,8 +21,8 @@ void topo_fm1_controls_init(topo_fm1_controls_t *c) {
     c->feedback = 0.45f;
     c->model = TOPO_REVERB_ROOM;
     c->prev_buttons = 0;
-    c->fx_chord = false;
-    c->fx_ms = 0;
+    c->page_used = false;
+    c->page_ms = 0;
     c->load = c->save = -1;
 }
 
@@ -32,17 +32,22 @@ void topo_fm1_controls_update(topo_engine_t *e, topo_fm1_controls_t *c, const in
     uint32_t falling = c->prev_buttons & ~buttons;
     c->prev_buttons = buttons;
     bool fx_held = (buttons >> TOPO_FM1_BTN_FX) & 1u;
-    if ((rising >> TOPO_FM1_BTN_FX) & 1u)
-    {
-        c->fx_chord = false;          /* a new FX hold starts with no chord used */
-        c->fx_ms = e->ms;
+    /* FX, HOME and SEQ do one thing on a quick tap and show a page while held: a tap is under 0.4 s with nothing else
+     * touched meanwhile */
+    const uint32_t PAGES = 1u << TOPO_FM1_BTN_FX | 1u << TOPO_FM1_BTN_HOME | 1u << TOPO_FM1_BTN_SEQ;
+    if (rising & PAGES) {
+        c->page_used = false;
+        c->page_ms = e->ms;
     }
+    if (rising & ~PAGES)
+        c->page_used = true;
+    for (uint32_t i = 0; i < TOPO_FM1_ENC_COUNT; ++i)
+        if (enc[i] != 0)
+            c->page_used = true;
+    const bool tap = !c->page_used && e->ms - c->page_ms < 400u;
 
     if (fx_held) {
-        /* the FX page: the lead, the tape and the dust. Any turn makes this hold a chord. */
-        for (uint32_t i = 0; i < TOPO_FM1_ENC_COUNT; ++i)
-            if (enc[i] != 0)
-                c->fx_chord = true;
+        /* the FX page: the lead, the tape and the dust */
         if (enc[TOPO_FM1_ENC_SELECT] != 0) {
             int n = ((int)e->lead.shape + (int)enc[TOPO_FM1_ENC_SELECT]) % (int)TOPO_LEAD_COUNT;
             topo_lead_set_shape(&e->lead, (uint32_t)(n < 0 ? n + (int)TOPO_LEAD_COUNT : n));
@@ -74,11 +79,19 @@ void topo_fm1_controls_update(topo_engine_t *e, topo_fm1_controls_t *c, const in
             topo_drone_set_env(&e->drone, e->drone.att + (float)k[0] * STEP_KNOB, e->drone.rel + (float)k[1] * STEP_KNOB);
         if (k[2] != 0 || k[3] != 0)
             topo_lead_set_env(&e->lead, e->lead.att + (float)k[2] * STEP_KNOB, e->lead.rel + (float)k[3] * STEP_KNOB);
+    } else if ((buttons >> TOPO_FM1_BTN_HOME) & 1u) {
+        /* the HOME page: the old sampler, the sub, the tuning and the frozen wash */
+        float *const p[4] = {&e->crush, &e->sub, &e->lead.slop, &e->freeze_level};
+        for (uint32_t i = 0; i < 4; ++i)
+            *p[i] = clampf(*p[i] + (float)enc[TOPO_FM1_ENC_K1 + i] * STEP_KNOB, 0.0f, 1.0f);
     } else {
-        /* SELECT: each detent steps the reverb model */
+        /* SELECT: OFF, ROOM, SPRING, PLATE and round again */
         if (enc[TOPO_FM1_ENC_SELECT] != 0) {
-            int m = ((int)c->model + (int)enc[TOPO_FM1_ENC_SELECT]) % (int)TOPO_REVERB_COUNT;
-            c->model = (uint32_t)(m < 0 ? m + (int)TOPO_REVERB_COUNT : m);
+            const int N = (int)TOPO_REVERB_COUNT + 1;
+            int m = ((e->reverb_on ? (int)c->model + 1 : 0) + (int)enc[TOPO_FM1_ENC_SELECT]) % N;
+            if (m < 0) m += N;
+            e->reverb_on = m != 0;
+            if (m != 0) c->model = (uint32_t)(m - 1);
             topo_reverb_set_model(&e->rev, (topo_reverb_model_t)c->model);
         }
         /* ALGORITHM: echo feedback */
@@ -106,16 +119,28 @@ void topo_fm1_controls_update(topo_engine_t *e, topo_fm1_controls_t *c, const in
             topo_drone_set_knobs(&e->drone, c->knob[0], c->knob[1], c->knob[2], c->knob[3]);
     }
 
-    /* FX: reverb in or out, on release */
-    if ((falling >> TOPO_FM1_BTN_FX) & 1u)
-        if (!c->fx_chord && e->ms - c->fx_ms < 400u)
-            e->reverb_on = !e->reverb_on;
+    /* FX tapped: catch what is sounding and hold it, or let it go */
+    if (((falling >> TOPO_FM1_BTN_FX) & 1u) && tap)
+        topo_reverb_freeze(&e->rev, !(e->rev.frz == TOPO_FREEZE_IN || e->rev.frz == TOPO_FREEZE_HELD));
 
-    /* REC and PLAY: the loop */
-    if ((rising >> TOPO_FM1_BTN_REC) & 1u)
-        e->loop.req_rec = 1u;
-    if ((rising >> TOPO_FM1_BTN_PLAY) & 1u)
-        e->loop.req_play = 1u;
+    /* SEQ tapped: one-finger chords */
+    if (((falling >> TOPO_FM1_BTN_SEQ) & 1u) && tap)
+        topo_fm1_one_finger(&e->keys);
+
+    /* REC and PLAY: the loops. With LFO held, REC is reverse and PLAY half speed; with SEQ held, REC takes the newest
+     * loop away */
+    {
+        bool lfo = (buttons >> TOPO_FM1_BTN_LFO) & 1u, seq = (buttons >> TOPO_FM1_BTN_SEQ) & 1u;
+        if ((rising >> TOPO_FM1_BTN_REC) & 1u) {
+            if (lfo) e->loop.reverse = !e->loop.reverse;
+            else if (seq) e->loop.req_undo = 1u;
+            else e->loop.req_rec = 1u;
+        }
+        if ((rising >> TOPO_FM1_BTN_PLAY) & 1u) {
+            if (lfo) e->loop.half = !e->loop.half;
+            else e->loop.req_play = 1u;
+        }
+    }
 
     /* the sounds: a tap loads, SAVE held keeps */
     {
@@ -126,7 +151,7 @@ void topo_fm1_controls_update(topo_engine_t *e, topo_fm1_controls_t *c, const in
                 if (save_held) c->save = (int8_t)i;
                 else c->load = (int8_t)i;
             }
-        if (((rising >> TOPO_FM1_BTN_HOME) & 1u) && !save_held)
+        if (((falling >> TOPO_FM1_BTN_HOME) & 1u) && tap && !save_held)
             c->load = 4;
     }
 

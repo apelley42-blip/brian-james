@@ -14,11 +14,14 @@ typedef struct {
     float feedback, tape, dust;
     float sweep_rate, sweep_depth, echo_time, balance;
     float loop_level, loop_wear;
-    float pad_att, pad_rel, lead_att, lead_rel, vibrato;   /* new fields go at the end: app.c reads older, shorter sounds */
+    float pad_att, pad_rel, lead_att, lead_rel, vibrato;
+    float crush, sub, tuning, freeze_level;
+    uint32_t one_finger, shape;   /* shape: up to four intervals of 6 bits, their count above them */  /* new fields go at the end: app.c reads older, shorter sounds */
 } topo_sound_t;
 
 #define TOPO_SOUND_SLOTS 4u
-#define TOPO_SOUND_V2_WORDS 21u      /* the words of a sound before these */
+#define TOPO_SOUND_V2_WORDS 21u      /* the words of a sound up to loop_wear */
+#define TOPO_SOUND_V3_WORDS 26u      /* and up to vibrato */
 
 extern const topo_sound_t TOPO_SOUND_START;                      /* what the synth starts with, and HOME */
 extern const topo_sound_t TOPO_SOUND_FACTORY[TOPO_SOUND_SLOTS];  /* the slots before anything is saved to them */

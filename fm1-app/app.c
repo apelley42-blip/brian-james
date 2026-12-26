@@ -24,7 +24,7 @@ int template_ble_off(void) { return 1; }
 
 /* what is kept across power cycles (OBJ_SETTINGS): the octave, the sound as it was, and the four slots */
 #define SET_MAGIC 0x4A4D5242u          /* 'BRMJ' */
-#define SET_VERSION 3u                 /* 1 held only the octave and the reverb switch; 2 had shorter sounds */
+#define SET_VERSION 4u                 /* 1 held only the octave and the reverb switch; 2 and 3 had shorter sounds */
 typedef struct { uint32_t magic, version; int32_t octave; topo_sound_t now, slot[TOPO_SOUND_SLOTS]; } app_settings_t;
 _Static_assert(sizeof(app_settings_t) <= PLAT_STORE_MAX && sizeof(topo_sound_t) % 4u == 0u, "the settings fit the store");
 static app_settings_t set_now, set_last;   /* as things are, and as the store has them */
@@ -57,6 +57,9 @@ static int settings_save(void)
     return 1;
 }
 
+/* the sounds' stations, the four where lines meet, and a terminus for the start sound (> : announced, ui_metro.h) */
+static const char *const SOUND_SAY[5] = {">SNOWDON", ">LIONEL-GROULX", ">BERRI-UQAM", ">JEAN-TALON", ">C^OTE-VERTU"};
+
 static void say(const char *text)
 {
     note_text = text;
@@ -69,8 +72,8 @@ static int at_rest(void)
     for (uint32_t i = 0; i < TOPO_DRONE_VOICES; i++)
         if (engine.drone.v[i].on || engine.drone.v[i].env > 0.0f)
             return 0;
-    return !engine.lead.gate && engine.lead.env <= 0.0f && engine.loop.state != TOPO_LOOP_PLAY &&
-           engine.loop.state != TOPO_LOOP_REC && engine.loop.state != TOPO_LOOP_ARMED;
+    return !engine.lead.gate && engine.lead.env <= 0.0f && engine.sub_e <= 0.0f && topo_loop_silent(&engine.loop) &&
+           engine.rev.frz == TOPO_FREEZE_OFF;
 }
 
 void app_init(void) {
@@ -91,13 +94,14 @@ void app_init(void) {
         for (uint32_t i = 0; i < TOPO_SOUND_SLOTS; i++)
             set_now.slot[i] = s.slot[i];
     }
-    /* version 2: the same, each sound shorter. They keep their settings, and the newer ones are the start sound's */
-    if (n == (int)(12u + 5u * 4u * TOPO_SOUND_V2_WORDS) && s.magic == SET_MAGIC && s.version == 2u) {
+    /* versions 2 and 3: the same, each sound shorter. They keep their settings; the newer ones are the start sound's */
+    if (n >= 12 && s.magic == SET_MAGIC && (s.version == 2u || s.version == 3u)) {
+        const uint32_t words = s.version == 2u ? TOPO_SOUND_V2_WORDS : TOPO_SOUND_V3_WORDS;
         const uint32_t *w = (const uint32_t *)&s.now;
-        for (uint32_t j = 0; j < 1u + TOPO_SOUND_SLOTS; j++) {
+        for (uint32_t j = 0; j < 1u + TOPO_SOUND_SLOTS && n == (int)(12u + 5u * 4u * words); j++) {
             topo_sound_t old = TOPO_SOUND_START;
-            for (uint32_t i = 0; i < TOPO_SOUND_V2_WORDS; i++)
-                ((uint32_t *)&old)[i] = w[j * TOPO_SOUND_V2_WORDS + i];
+            for (uint32_t i = 0; i < words; i++)
+                ((uint32_t *)&old)[i] = w[j * words + i];
             if (j == 0u) topo_sound_set(&old, &engine, &ctl);
             else set_now.slot[j - 1u] = old;
         }
@@ -134,21 +138,26 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12) {
 }
 
 void app_panic(void) { }
-static void paint_screen(void);
 static uint32_t chord_page;            /* ARP is down: the keys choose the pad's chord */
-static uint32_t page;                  /* what the knobs are: 0 the pad, 1 (FX held) the lead, 2 (LFO held) motion, 3 (SEQ held) envelopes */
+static uint32_t page;                  /* what the knobs are: 0 the pad, 1 (FX held) the lead, 2 (LFO held) motion, 3 (SEQ held) envelopes, 4 (HOME held) tone */
 
-void app_ui_init(void) { paint_screen(); }
 
-/* the lit buttons: what is pressed, and what is on (HOLD, the reverb, the sound's slot, the loop) */
+static int frozen(void) { return engine.rev.frz == TOPO_FREEZE_IN || engine.rev.frz == TOPO_FREEZE_HELD; }
+
+#include "ui_metro.h"
+
+void app_ui_init(void) { ui_run(0); }
+
+/* the lit buttons: what is pressed, and what is on (HOLD, FREEZE, one-finger chords, the sound's slot, the loops) */
 static void lights(uint32_t raw, uint32_t notes)
 {
     static const uint8_t SLOT_BTN[5] = {B_SEL, B_ENV, B_EDIT, B_GLO, B_HOME};
-    uint32_t on = raw, st = engine.loop.state;
+    uint32_t on = raw, st = topo_loop_state(&engine.loop);
     if (engine.keys.hold_latched) on |= 1u << B_ARP;
-    if (engine.reverb_on) on |= 1u << B_FX;
+    if (frozen()) on |= 1u << B_FX;
+    if (engine.keys.one_finger) on |= 1u << B_SEQ;
     if (sound_at >= 0) on |= 1u << SLOT_BTN[sound_at];
-    if (st == TOPO_LOOP_PLAY) on |= 1u << B_PLAY;
+    if (engine.loop.run == 1u) on |= 1u << B_PLAY;
     if (st == TOPO_LOOP_REC || (st == TOPO_LOOP_ARMED && (plat_ms() / 250u & 1u))) on |= 1u << B_REC;   /* blinks while armed */
     plat_leds(on, notes);
 }
@@ -164,7 +173,6 @@ void app_frame(void) {
     } else {
         set_quiet = 0;
     }
-    static uint32_t last_draw;
     int32_t enc[TOPO_FM1_ENC_COUNT];
     uint32_t raw = (uint32_t)plat_buttons(), mx = 0;
     uint32_t notes = (uint32_t)plat_keys();
@@ -185,11 +193,23 @@ void app_frame(void) {
 #endif
     topo_fm1_sync_keys(&engine.keys, notes, mx);
     topo_fm1_controls_update(&engine, &ctl, enc, mx);
-    page = (mx >> TOPO_FM1_BTN_FX) & 1u ? 1u : (mx >> TOPO_FM1_BTN_LFO) & 1u ? 2u : (mx >> TOPO_FM1_BTN_SEQ) & 1u ? 3u : 0u;
+    page = (mx >> TOPO_FM1_BTN_FX) & 1u ? 1u : (mx >> TOPO_FM1_BTN_LFO) & 1u ? 2u : (mx >> TOPO_FM1_BTN_SEQ) & 1u ? 3u : (mx >> TOPO_FM1_BTN_HOME) & 1u ? 4u : 0u;
+    {
+        static int was;
+        if (frozen() && !was) say("ARR^ET DE SERVICE: FROZEN");
+        was = frozen();
+    }
+    if (engine.loop.full) {
+        engine.loop.full = 0u;
+        say("3 LOOPS MAX");
+    }
+    if (page && page != 2u && !ctl.page_used && engine.ms - ctl.page_ms < 180u)
+        page = 0;                            /* a quick tap does its one thing without a flash of the page */
     if (ctl.load >= 0) {
         topo_sound_set(ctl.load < (int)TOPO_SOUND_SLOTS ? &set_now.slot[ctl.load] : &TOPO_SOUND_START, &engine, &ctl);
         sound_at = ctl.load;
         ctl.load = -1;
+        say(SOUND_SAY[sound_at]);
     }
     if (ctl.save >= 0) {
         settings_now();
@@ -200,127 +220,16 @@ void app_frame(void) {
     }
     chord_page = (mx >> TOPO_FM1_HOLD_BUTTON_BIT) & 1u;
     lights(raw, notes);
-    if (plat_ms() - last_draw >= 100u) {
-        last_draw = plat_ms();
-        paint_screen();
+    {
+        static uint32_t was;
+        uint32_t used = raw != was && raw;
+        was = raw;
+        for (uint32_t r = 0; r < TOPO_FM1_ENC_COUNT; ++r)
+            used |= enc[r] != 0;
+        ui_run(used);
     }
 }
 
-
-/* The screen, 240 x 240: the title and KEY HOLD, then every setting that can be turned, all in the palette's amber.
- * The canvas holds 240 x 144 at most, so it is painted in two bands; AT turns a screen row into the band's own row
- * and skips text that is not wholly in the band (keep text clear of row 144). */
-static int32_t band_y, band_h;
-#define AT(x, y, f, str, c) do { int32_t yy_ = (y) - band_y; \
-    if (yy_ >= 0 && yy_ + 16 <= band_h) cv_text((x), yy_, (f), (str), (c)); } while (0)
-
-/* the drone's engine names, in the order of topo_drone_engine_t */
-static const char *const ENGINE_NAME[11] = {"PD HYBRID", "TAPE ORGAN", "SOFT TRI", "FM GLASS", "DUAL SAW", "SPECTRAL",
-                                            "PROPHET", "OB PAD", "SOLINA", "VOX CHOIR", "MONO SUB"};
-
-static uint32_t put_s(char *d, const char *s)
-{
-    uint32_t n = 0;
-    while (s[n]) { d[n] = s[n]; n++; }
-    return n;
-}
-
-static void row(int32_t y, const char *name, const char *value)
-{
-    AT(4, y + 1, &FONT_XS, name, C_HI);
-    AT(84, y, &FONT_B, value, C_HI);
-}
-
-/* two short settings on one line */
-static void half(int32_t x, int32_t y, const char *name, float v)
-{
-    char t[12];
-    uint32_t k = 0;
-    if (v < 0.0f) { t[k++] = '-'; v = -v; }
-    k += put_u(t + k, (uint32_t)(v + 0.5f));
-    t[k] = 0;
-    AT(x, y + 1, &FONT_XS, name, C_HI);
-    AT(x + (x < 100 ? 80 : 56), y, &FONT_B, t, C_HI);
-}
-
-static void paint_screen(void) {
-    static const int32_t BAND_Y[2] = {0, 144}, BAND_H[2] = {144, 96};
-    static const char *const KNOB[4][4] = {{"DETUNE", "WARBLE", "FILTER", "CHORUS"}, {"CUTOFF", "RESO", "GLIDE", "DECAY"},
-                                           {"SPEED", "DEPTH", "DELAY", "BALANCE"}, {"PAD ATT", "PAD REL", "LEAD ATT", "LEAD REL"}};
-    static const char *const PAGE[4] = {"PAD KNOBS", "LEAD KNOBS", "SWEEP, ECHO, MIX", "ATTACK, RELEASE"};
-    static const char *const MODEL[TOPO_REVERB_COUNT] = {"ROOM", "SPRING", "PLATE"};
-    static const char *const SOUND[5] = {"SOUND 1", "SOUND 2", "SOUND 3", "SOUND 4", "START"};
-    static const char *const LOOP[5] = {"EMPTY", "STOPPED", "PLAY A NOTE", "REC", "PLAYING"};   /* armed without HOLD: no lead */
-    const float motion[4] = {engine.sweep_rate, engine.sweep_depth, engine.echo_time, engine.balance};
-    const float envs[4] = {engine.drone.att, engine.drone.rel, engine.lead.att, engine.lead.rel};
-    const float *kv = page == 3u ? envs : page == 1u ? engine.lead.param : page == 2u ? motion : ctl.knob;
-    char t[32];
-    uint32_t i, b, k, st = engine.loop.state;
-    int held = engine.keys.hold_latched ? 1 : 0;
-    const char *head = note_text && (int32_t)(note_until - plat_ms()) > 0 ? note_text : sound_at >= 0 ? SOUND[sound_at] : "";
-    for (b = 0; b < 2; b++) {
-        band_y = BAND_Y[b];
-        band_h = BAND_H[b];
-        cv_begin(240, (uint32_t)band_h, C_BLACK);
-#if PROBE
-        k = put_s(t, "BTN ");
-        k += probe_btn < 0 ? put_s(t + k, "-") : put_u(t + k, (uint32_t)probe_btn);
-        k += put_s(t + k, " ENC ");
-        k += probe_enc < 0 ? put_s(t + k, "-") : put_u(t + k, (uint32_t)probe_enc);
-        t[k] = 0;
-        AT(4, 6, &FONT_B, t, C_HI);
-#else
-        AT(4, 6, &FONT_B, "v1", C_WHITE);
-        AT(84, 7, &FONT_XS, head, C_HI);
-#endif
-        AT(174, 7, &FONT_XS, held && chord_page ? "CHORD" : held ? "HOLD ON" : "HOLD OFF", held ? C_HI : C_GRAY);
-        AT(4, 34, &FONT_XS, "PAD", C_HI);
-        AT(84, 28, &FONT_M, ENGINE_NAME[engine.drone.engine], C_HI);
-        AT(4, 60, &FONT_XS, "LEAD", C_HI);
-        AT(84, 54, &FONT_M, topo_lead_shape_name(engine.lead.shape), C_HI);
-        row(84, "REVERB", engine.reverb_on ? MODEL[ctl.model % TOPO_REVERB_COUNT] : "OFF");
-        half(4, 104, "ECHO", ctl.feedback * 100.0f);
-        half(134, 104, "OCTAVE", (float)topo_fm1_octave);
-        half(4, 124, "TAPE", engine.tape.amount_t * 100.0f);
-        half(134, 124, "DUST", engine.tape.dust_t * 100.0f);
-        AT(4, 148, &FONT_XS, PAGE[page], C_GRAY);
-        if (page == 1u) {                         /* the audio load, and the blocks that came late since power-on */
-            k = put_s(t, "CPU "); k += put_u(t + k, plat_cpu_pct());
-            k += put_s(t + k, "  LATE "); k += put_u(t + k, plat_xruns()); t[k] = 0;
-            AT(134, 148, &FONT_XS, t, C_GRAY);
-        }
-        for (i = 0; i < 4; i++) {                 /* the four knobs side by side, as on the panel */
-            int32_t x = 4 + (int32_t)i * 60;
-            AT(x, 167, &FONT_XS, KNOB[page][i], C_HI);
-            if (page == 2u && i == 2u) {          /* the echo's time in seconds */
-                uint32_t d = (uint32_t)(topo_engine_echo_secs(&engine) * 10.0f + 0.5f);
-                k = put_u(t, d / 10u); t[k++] = '.'; k += put_u(t + k, d % 10u); t[k++] = 's';
-            } else {
-                k = put_u(t, (uint32_t)(kv[i] * 100.0f + 0.5f));
-            }
-            t[k] = 0;
-            AT(x, 183, &FONT_B, t, C_HI);
-            if (band_y) {
-                cv_rect(x, 202 - band_y, 50, 4, C_LINE);
-                cv_rect(x, 202 - band_y, (int32_t)(kv[i] * 50.0f + 0.5f), 4, C_HI);
-            }
-        }
-        if (page == 2u) {
-            half(134, 146, "VIBRATO", engine.lead.vib * 100.0f);
-            half(4, 216, "LOOP LVL", engine.loop.level * 100.0f);
-            half(134, 216, "WEAR", engine.loop.wear * 100.0f);
-        } else {
-            row(216, "LOOP", st == TOPO_LOOP_ARMED && !held ? "TURN HOLD ON" : LOOP[st % 5u]);
-            if (st == TOPO_LOOP_REC || st == TOPO_LOOP_PLAY) {      /* where it is, in seconds */
-                k = put_u(t, engine.loop.pos / 1000u);
-                if (st == TOPO_LOOP_PLAY) { k += put_s(t + k, " / "); k += put_u(t + k, (engine.loop.len + 500u) / 1000u); }
-                k += put_s(t + k, " s"); t[k] = 0;
-                AT(174, 217, &FONT_XS, t, C_GRAY);
-            }
-        }
-        cv_blit(0, (uint32_t)band_y);
-    }
-}
 
 void app_input_only(void) { app_frame(); }
 void app_say(const char *a, const char *b) { (void)a; (void)b; }
@@ -345,7 +254,15 @@ int app_expect(const char *what, int *got) {
     else if (!strcmp(what, "lead"))
         *got = (int)engine.lead.shape;
     else if (!strcmp(what, "loop"))
-        *got = (int)engine.loop.state;
+        *got = (int)topo_loop_state(&engine.loop);
+    else if (!strcmp(what, "loops"))
+        *got = engine.loop.used;
+    else if (!strcmp(what, "freeze"))
+        *got = (int)engine.rev.frz;
+    else if (!strcmp(what, "onekey"))
+        *got = engine.keys.one_finger ? 1 : 0;
+    else if (!strcmp(what, "crush"))
+        *got = (int)(engine.crush * 100.0f + 0.5f);
     else if (!strcmp(what, "sound"))
         *got = (int)sound_at;
     else if (!strcmp(what, "vibrato"))

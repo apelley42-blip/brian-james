@@ -52,6 +52,7 @@ void topo_reverb_plate_init(topo_reverb_plate_t *p) {
     p->dd2 = 0.5f;
     p->lfo_s = 0.0f;
     p->lfo_c = 1.0f;
+    p->damp_k = 0.45f;
 }
 
 void topo_reverb_plate_set_decay(topo_reverb_plate_t *p, float decay) {
@@ -79,13 +80,13 @@ void topo_reverb_plate_tick(topo_reverb_plate_t *p, float in, float *ol, float *
     a = allpass_mod(&p->dl[L_APL], (float)DS(672) + (float)EXC * p->lfo_s, x + p->decay * fb_l, -0.7f);
     push(&p->dl[L_D1L], a);
     b = tap(&p->dl[L_D1L], DS(4453));
-    p->damp_l += 0.45f * (b - p->damp_l);
+    p->damp_l += p->damp_k * (b - p->damp_l);
     b = allpass(&p->dl[L_AP2L], DS(1800), p->damp_l * p->decay, p->dd2);
     push(&p->dl[L_D2L], b);
     a = allpass_mod(&p->dl[L_APR], (float)DS(908) + (float)EXC * p->lfo_c, x + p->decay * fb_r, -0.7f);
     push(&p->dl[L_D1R], a);
     b = tap(&p->dl[L_D1R], DS(4217));
-    p->damp_r += 0.45f * (b - p->damp_r);
+    p->damp_r += p->damp_k * (b - p->damp_r);
     b = allpass(&p->dl[L_AP2R], DS(2656), p->damp_r * p->decay, p->dd2);
     push(&p->dl[L_D2R], b);
     *ol = 0.6f * (tap(&p->dl[L_D1R], DS(266)) + tap(&p->dl[L_D1R], DS(2974)) - tap(&p->dl[L_AP2R], DS(1913)) +
